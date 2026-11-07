@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -30,6 +30,24 @@ from ..strategy.custom_fields import NEWS_FIELDS
 from ..strategy.registry import get_strategy
 from .base import BaseEngine, EngineConfig, EngineResult
 from .session import TradingSession, bar_from_frame
+
+# 指标周期类参数名（各策略的 ParamSpec 用同一套命名，见 dual_ma / rsi_reversion）
+_PERIOD_PARAM_KEYS = ("fast", "slow", "period", "window", "lookback", "n")
+# 日线里一根 bar ≈ 1.5 个自然日（周末占掉 2/7）；再留 5 天兜住长假
+_WARMUP_DAY_FACTOR = 1.7
+_WARMUP_MIN_DAYS = 5
+
+
+def _walk_spec_nodes(spec: dict[str, Any]):
+    """遍历 spec（v1 的 entry/exit 条件、v2 的 nodes 图）里的所有 dict 节点。"""
+    stack: list[Any] = [spec]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            yield node
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
 
 
 def _uses_news_field(operand: object) -> bool:
@@ -131,6 +149,8 @@ class BacktestEngine(BaseEngine):
         # 预置行情数据：参数寻优要跑几十上百次相同区间的回测，
         # 每次重新加载数据会让寻优 90% 的时间花在 IO 上。
         self._frames = frames
+        # 指标预热区间 (加载起点, 交易起点, 所需 bar 数)；未启用时为 None
+        self._warmup_note: tuple[date, date, int] | None = None
 
     # ------------------------------------------------------------------ #
     def run(self) -> EngineResult:
@@ -189,18 +209,15 @@ class BacktestEngine(BaseEngine):
                         self._report(0.15 + 0.80 * step / total, f"{ts} ({step}/{total})")
             else:
                 dates = self._trading_dates(frames)
-                total = max(1, len(dates))
+                warmup_dates = [day for day in dates if day < cfg.start]
+                trade_dates = [day for day in dates if day >= cfg.start]
+                total = max(1, len(trade_dates))
                 index_map = {
                     symbol: {d: i for i, d in enumerate(frame["date"].dt.date)}
                     for symbol, frame in frames.items()
                 }
 
-                self._report(0.15, f"开始回测，共 {total} 个交易日")
-                for step, day in enumerate(dates, start=1):
-                    if self.cancelled:
-                        result.status = "cancelled"
-                        break
-
+                def step_day(day: date) -> None:
                     bars: dict[str, Bar] = {}
                     indexes: dict[str, int] = {}
                     for symbol, frame in frames.items():
@@ -210,10 +227,22 @@ class BacktestEngine(BaseEngine):
                         bars[symbol] = bar_from_frame(frame, i, symbol)
                         indexes[symbol] = i
                     if not bars:
-                        continue
+                        return
+                    session.step(datetime.combine(day, datetime.min.time()), bars, indexes)
 
-                    moment = datetime.combine(day, datetime.min.time())
-                    session.step(moment, bars, indexes)
+                # 预热段：先把指标算热，但不允许下单。
+                # 不推 bar 的话，区间起点恰好落在指标 NaN 段，信号会被整段吞掉。
+                if warmup_dates:
+                    session.warm_up(lambda: [step_day(day) for day in warmup_dates])
+                    log.info("已用 %d 个交易日预热指标", len(warmup_dates))
+
+                self._report(0.15, f"开始回测，共 {total} 个交易日")
+                for step, day in enumerate(trade_dates, start=1):
+                    if self.cancelled:
+                        result.status = "cancelled"
+                        break
+
+                    step_day(day)
 
                     if step % max(1, total // 100) == 0:
                         self._report(0.15 + 0.80 * step / total, f"{day} ({step}/{total})")
@@ -276,10 +305,22 @@ class BacktestEngine(BaseEngine):
 
         cfg = self.config
         symbols = [s for s in cfg.symbols if s in frames and len(frames[s])]
-        start_dt = pd.Timestamp(datetime.combine(cfg.start, datetime.min.time()))
+        trade_start_ns = int(pd.Timestamp(datetime.combine(cfg.start, datetime.min.time())).value)
         end_dt = pd.Timestamp(datetime.combine(cfg.end, datetime.max.time()))
-        start_ns = int(start_dt.value)
         end_ns = int(end_dt.value)
+        # frames 里可能含预热段（早于 cfg.start）。告诉 C++ 数据从哪开始，
+        # 它会在 data_start_ns ~ trade_start_ns 之间只加热指标、不下单、不记快照。
+        data_start_ns = trade_start_ns
+        if self._warmup_note is not None:
+            earliest = min(
+                (frame["date"].iloc[0] for frame in frames.values() if len(frame)),
+                default=None,
+            )
+            if earliest is not None:
+                stamp = pd.Timestamp(earliest)
+                if stamp.tz is not None:
+                    stamp = stamp.tz_localize(None)
+                data_start_ns = min(int(stamp.value), trade_start_ns)
 
         def cols_of(frame: pd.DataFrame) -> dict[str, np.ndarray]:
             def f(name: str) -> np.ndarray:
@@ -431,7 +472,7 @@ class BacktestEngine(BaseEngine):
         raw_result = core_native._native.run_backtest(
             symbols,
             cfg.bar_interval,
-            start_ns,
+            trade_start_ns,
             end_ns,
             cfg.initial_cash,
             cfg.risk_free_rate,
@@ -455,6 +496,7 @@ class BacktestEngine(BaseEngine):
             progress,
             int(cfg.max_order_age_days),
             cfg.direction,
+            data_start_ns,
         )
 
         result.status = raw_result.get("status", "finished")
@@ -466,6 +508,23 @@ class BacktestEngine(BaseEngine):
         # （例如"新闻字段被剥掉"）—— 否则这些提示会被整体覆盖掉，
         # 用户在运行日志里看不到"策略已退化"这件事。
         result.logs = list(raw_result.get("logs", [])) + list(result.logs)
+
+        # 预热段已在 C++ 侧处理（trade_start_ns 拦截下单 + 不记快照），
+        # 这里无需再裁剪；只补一条说明让用户知道数据多加载过。
+        if self._warmup_note is not None:
+            load_start, trade_start, bars_needed = self._warmup_note
+            result.logs.append(
+                {
+                    "ts": datetime.now().isoformat(),
+                    "level": "info",
+                    "message": (
+                        f"指标预热：从 {load_start.isoformat()} 起多加载行情"
+                        f"（{bars_needed} 根所需），仅用于加热指标；"
+                        f"实际交易区间从 {trade_start.isoformat()} 开始。"
+                    ),
+                }
+            )
+
         # metrics 仍由 Python 计算（与 Python 路径同一实现）
         curve = pd.DataFrame(result.equity_curve)
         if len(curve):
@@ -572,16 +631,58 @@ class BacktestEngine(BaseEngine):
             log.warning(hint)
             result.logs.append({"ts": datetime.now().isoformat(), "level": "warning", "message": hint})
 
+    def _warmup_bars(self) -> int:
+        """指标预热所需的额外 bar 数。
+
+        指标用 ``rolling(period, min_periods=period)``：前 ``period-1`` 根没有值。
+        若从 ``start`` 才开始取数，最长的那个周期在区间前段全为 NaN，
+        这段里的金叉/死叉**根本检测不到** —— 表现为"同样的策略和参数，
+        只是把起始日期改晚一周，一笔都不成交"。
+
+        例：3/8 双均线，start=2026-10-20 时 10-28 的金叉被吃掉（0 成交）；
+        把 start 提前到 10-06 就在 10-29 正常买入。
+
+        实盘侧本来就有 ``warmup_days=120``（``engine/live.py``），
+        回测缺这一层等于"实盘能触发的信号、回测里消失"，两边对不上。
+        """
+        periods: list[int] = []
+        for key in _PERIOD_PARAM_KEYS:
+            value = self.config.params.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+                periods.append(int(value))
+        spec = self.config.params.get("spec")
+        if isinstance(spec, dict):
+            # 拼装策略：指标周期写在 spec 的 indicator 节点里
+            for node in _walk_spec_nodes(spec):
+                params = node.get("params")
+                if isinstance(params, dict):
+                    for key in _PERIOD_PARAM_KEYS:
+                        value = params.get(key)
+                        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+                            periods.append(int(value))
+        if not periods:
+            return 0
+        return max(periods)
+
     def _load_frames(self) -> dict[str, pd.DataFrame]:
         frames: dict[str, pd.DataFrame] = {}
         minute = self.config.bar_interval != "1d"
+        # 多取一段用于指标预热，但交易只从 config.start 开始（见 _trading_dates / index_map）
+        warmup = self._warmup_bars()
+        if warmup:
+            pad = timedelta(days=int(warmup * _WARMUP_DAY_FACTOR) + _WARMUP_MIN_DAYS)
+            load_start = self.config.start - pad
+            log.info("指标预热：多加载 %d 天（%d 根所需 bar）", pad.days, warmup)
+            self._warmup_note = (load_start, self.config.start, warmup)
+        else:
+            load_start = self.config.start
         for symbol in self.config.symbols:
             if minute:
-                start_dt = datetime.combine(self.config.start, datetime.min.time())
+                start_dt = datetime.combine(load_start, datetime.min.time())
                 end_dt = datetime.combine(self.config.end, datetime.max.time())
                 frame = self.data.minute_bars(symbol, start_dt, end_dt, freq=self.config.bar_interval)
             else:
-                frame = self.data.bars(symbol, self.config.start, self.config.end)
+                frame = self.data.bars(symbol, load_start, self.config.end)
             if frame is None or len(frame) == 0:
                 log.warning("标的 %s 无数据，已跳过", symbol)
                 continue

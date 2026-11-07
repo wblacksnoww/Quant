@@ -16,7 +16,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
@@ -133,6 +133,7 @@ class TradingSession:
         self.equity_curve: list[dict[str, Any]] = []
         self._last_session_date = None
         self._order_states: dict[str, str] = {}
+        self._warmup_snapshot: tuple[int, dict[str, str]] | None = None
         self._pending_switch: tuple[type[Strategy], dict[str, Any], bool] | None = None
 
     # ------------------------------------------------------------------ #
@@ -140,6 +141,35 @@ class TradingSession:
         self.stats.started_at = datetime.now()
         self.bus.emit_status("running", "行情开始", source=self.strategy.strategy_id)
         self.strategy.on_start()
+
+    def warm_up(self, drive: Callable[[], None]) -> None:
+        """执行指标预热段：推进行情但不允许成交、不记录权益。
+
+        ``drive`` 负责把预热区间的 bar 逐个喂给 ``step``。这里把 ctx 的
+        ``warmup`` 打开，``StrategyContext.submit`` 会拒掉这段时间的所有委托；
+        同时清掉预热产生的权益曲线与统计，让回测结果只剩真实交易区间。
+
+        为什么要这样做：指标（SMA/RSI 等）用 ``min_periods=period``，
+        区间起点前 ``period-1`` 根是 NaN，金叉/死叉检测不到。若不预热，
+        "同参数同策略、只把起始日改晚一周"就会一笔都不成交 —— 用户会以为
+        策略失效。实盘侧本来就有 warmup_days，回测缺这层两边对不上。
+        """
+        self.ctx.warmup = True
+        self._warmup_snapshot = (len(self.equity_curve), dict(self._order_states))
+        try:
+            drive()
+        finally:
+            self.ctx.warmup = False
+        # 丢掉预热段产生的曲线点与订单状态记录，避免混进绩效
+        keep = self._warmup_snapshot[0]
+        del self.equity_curve[keep:]
+        self._order_states = self._warmup_snapshot[1]
+        self.stats.steps = 0
+        self._warmup_snapshot = None
+        # 预热结束时账户可能已有仓位（不应发生，防御性清掉）
+        for order in list(self.broker.all_orders):
+            if order.status in ("new", "submitted", "partial"):
+                self.broker.cancel(order.id)
 
     @property
     def current_strategy_id(self) -> str:

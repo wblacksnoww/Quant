@@ -144,6 +144,9 @@ class StrategyContext:
         # 策略代码完全无感 —— 同一套双均线逻辑，direction 一换就是做空策略。
         # 翻转发生在风控之前，风控与券商看到的都是真实订单。
         self.direction = direction if direction in ("long", "short") else "long"
+        # 指标预热阶段：回测会多加载一段行情只用来把指标算热，
+        # 这段时间的委托一律拒掉（见 submit），避免污染权益曲线。
+        self.warmup = False
         self.state: dict[str, Any] = {}  # 策略可自由使用的持久化黑盒
 
     # -- 时间 -------------------------------------------------------------- #
@@ -272,7 +275,15 @@ class StrategyContext:
         ``direction=short`` 时订单方向在此翻转（买变卖、卖变买），
         策略零改动获得做空能力；翻转后走的与普通订单完全相同的
         风控/校验/撮合/结算链路。
+
+        ``warmup`` 阶段（回测按区间起点前多加载的指标预热段）一律拒单：
+        这段只为把指标算热，任何成交都会污染权益曲线和绩效统计。
+        策略本身不需要知道自己在预热 —— 否则每个策略都要自己判断。
         """
+        if self.warmup:
+            order.reject("指标预热阶段，不参与交易")
+            return order
+
         order.strategy = self.strategy_name
         if self.direction == "short":
             order.side = order.side.opposite

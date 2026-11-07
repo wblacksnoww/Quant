@@ -24,18 +24,23 @@ C++ 看到的就是另一组数字，**不会报错**，只会让回测结论悄
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import numpy as np
 import pytest
 
 from quant import core_native
 from quant.engine import BacktestEngine, EngineConfig
+from quant.engine.backtest import _WARMUP_DAY_FACTOR, _WARMUP_MIN_DAYS
 from quant.news.factors import NewsFactor
 
 pytestmark = pytest.mark.skipif(not core_native.HAS_NATIVE, reason="C++ 扩展未构建")
 
 SYMBOL = "CN:600519"
+
+# _spec_with_news 里最长周期是 sma20，预热多加载的天数由引擎按同一公式算出。
+# 测试把上限放宽到"最坏情况"（周期取一个大值），避免以后调大周期时又误报。
+_WARMUP_SLACK_DAYS = int(60 * _WARMUP_DAY_FACTOR) + _WARMUP_MIN_DAYS
 
 
 class RecordingNewsSource:
@@ -145,13 +150,35 @@ class TestNewsAsOfAndWindow:
         assert news.windows == {"1d"}, f"news_sentiment_1d 应只请求 1d，实际 {news.windows}"
 
     def test_as_of_matches_bar_dates(self, context):
-        """as_of 必须落在回测区间的 bar 日期上，不能是"现在"。"""
+        """as_of 必须是"喂进去的某根 bar 的时间戳"，不能是运行时刻。
+
+        **不要改成 `lo <= as_of <= hi`（lo/hi 取配置区间）**：引擎会为了预热
+        指标多加载 `period` 根 bar（见 `BacktestEngine._load_frames`），这些
+        bar 同样要算新闻列，as_of 自然早于 `config.start`。按配置区间断言等于
+        禁止预热，会把这个功能钉死。
+
+        真正要守的是两件事：
+        1. as_of 只能来自数据里的 bar 时间戳（日线为 UTC 00:00），
+           而不是 `datetime.now()` —— 后者会让整段回测看到同一份"最新"新闻，
+           PIT 彻底失效且不会报错。
+        2. 取值范围仍受数据边界约束：不得晚于区间末，也不得比预热窗口更早
+           （更早说明取数越权，拿了不该看的 bar）。
+        """
         news = RecordingNewsSource()
         result = _run(context, "news_asof", news=news, spec=_spec_with_news("news_sentiment_1d"))
         assert result.status == "finished", result.error
-        lo, hi = date(2023, 1, 1), date(2024, 6, 28)
+        lo = date(2023, 1, 1) - timedelta(days=_WARMUP_SLACK_DAYS)
+        hi = date(2024, 6, 28)
         out_of_range = [a for a in news.as_ofs if not (lo <= a.date() <= hi)]
-        assert not out_of_range, f"{len(out_of_range)} 次 as_of 落在回测区间外，例 {out_of_range[:3]}"
+        assert not out_of_range, (
+            f"{len(out_of_range)} 次 as_of 越出数据可用范围 [{lo}, {hi}]，例 {out_of_range[:3]}"
+        )
+        # 日线 bar 的时间戳恒为 00:00；若出现分秒，说明传的是运行时刻。
+        off_grid = [a for a in news.as_ofs if (a.hour, a.minute, a.second, a.microsecond) != (0, 0, 0, 0)]
+        assert not off_grid, (
+            f"{len(off_grid)} 次 as_of 不落在日线 bar 时间戳上，例 {off_grid[:3]}；"
+            "形态是 datetime.now() 而非 bar 自身时间，PIT 已失效"
+        )
         assert len(news.as_ofs) >= 100, f"只问了 {len(news.as_ofs)} 次，覆盖不足"
 
     def test_as_of_is_pit_not_lookahead(self, context):

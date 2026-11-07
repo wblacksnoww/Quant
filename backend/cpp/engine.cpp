@@ -32,6 +32,12 @@ struct Engine {
   StrategyKind kind;
   StrategyParams p;
   std::string strategy_name;
+  // 指标预热段的截止时刻：在此之前只喂数据、不许下单。
+  // 回测会多加载一段行情把 SMA/RSI 算热（否则区间起点处指标是 NaN，
+  // 金叉/死叉检测不到，"只把起始日改晚一周"就会一笔不成交）。
+  // Python 路径靠 StrategyContext.warmup 拦截；这里对应拦截，
+  // 否则两条路径在预热段行为不一致，等价性测试会失败。
+  ClockNs trade_start_ns = 0;
   std::vector<std::string> logs;
   // 内置策略状态（每标的）
   std::unordered_map<std::string, Indicator> dual_fast, dual_slow, rsi_state;
@@ -79,6 +85,8 @@ struct Engine {
 
   void submit_order(size_t sym, bool buy, double qty, bool is_limit, double limit_price,
                     const std::string& tag, ClockNs now) {
+    // 预热段：不下单（与 Python 路径的 StrategyContext.warmup 对齐）
+    if (trade_start_ns > 0 && now < trade_start_ns) return;
     Order o;
     o.symbol = symbols[sym];
     o.buy = buy;
@@ -398,12 +406,18 @@ py::dict run_backtest_native(
     std::vector<py::array_t<double, py::array::c_style | py::array::forcecast>> limit_ups,
     std::vector<py::array_t<double, py::array::c_style | py::array::forcecast>> limit_downs,
     std::vector<std::map<std::string, py::array_t<double, py::array::c_style | py::array::forcecast>>> extras,
-    py::function progress, int max_order_age_days, std::string direction) {
+    py::function progress, int max_order_age_days, std::string direction,
+    int64_t data_start_ns = 0) {
   StrategyKind kind = strategy_kind(strategy_id);
   CostModel cost = cost_from_dict(cost_dict, stamp_both_sides);
 
   Engine eng(symbols, initial_cash, cost, volume_limit_pct, kind, max_order_age_days);
   eng.strategy_name = strategy_id;
+  // start_ns 是「允许交易的起点」；data_start_ns 是喂进来的第一根 bar 的时刻。
+  // 两者之间有差 = 指标预热段：只加热指标状态，不下单、不记快照。
+  // data_start_ns 缺省（0）时视为没有预热，与旧行为一致。
+  const int64_t eff_data_start_ns = data_start_ns > 0 ? data_start_ns : start_ns;
+  eng.trade_start_ns = start_ns;
   eng.direction_short = (direction == "short");
   // 参数
   auto getf = [&](const char* k, double def) {
@@ -501,7 +515,7 @@ py::dict run_backtest_native(
   size_t total = all.size();
   size_t done = 0;
   int64_t last_day = -1;
-  ClockNs last_ns = start_ns;
+  ClockNs last_ns = eff_data_start_ns;
   bool has_progress = !progress.is_none();
   auto report = [&](size_t step) {
     if (!has_progress) return;
@@ -567,7 +581,9 @@ py::dict run_backtest_native(
     }
 
     // 2) 重估 + 权益快照（与 Python step 顺序一致）
-    {
+    //    预热段（ts < start_ns）只算指标、不记快照，否则权益曲线会多出前端
+    //    看不到的早期点，收益率基准也跟着错位。
+    if (moment_ns >= start_ns) {
       Snapshot snap;
       snap.dt_ns = moment_ns;
       snap.cash = eng.acct.cash;
