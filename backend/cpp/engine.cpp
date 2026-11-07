@@ -124,6 +124,36 @@ struct Engine {
     submit_order(sym, true, qty, false, 0.0, tag, now);
   }
 
+  // 条件价穿越时的成交价。
+  //
+  // 「保守」的方向随触发类型反转，不能一律取 min/max：
+  //   * 止损（below=true）：开盘已跳空跌破，止损价成交不到，只能按更低的
+  //     开盘价 → 取 min。这是更不利的价格，符合「宁可高估亏损」。
+  //   * 止盈（below=false）：开盘已跳空高开越过，实际能卖在更高的开盘价。
+  //     按止盈价算反而低估收益 → 取 max。
+  // 统一表述：取盘中真实可达的那个价格。
+  static double exit_fill_price(double open_price, double trigger_price, bool below) {
+    if (!(open_price > 0)) return trigger_price;
+    return below ? std::min(trigger_price, open_price) : std::max(trigger_price, open_price);
+  }
+
+  // 按指定价格平仓（市价单会顺延到下一根 bar 的开盘，止损/止盈需要当日成交）。
+  void close_pos_at(size_t sym, const std::string& tag, ClockNs now, double price) {
+    auto it = acct.positions.find(symbols[sym]);
+    if (it == acct.positions.end()) return;
+    double qty = 0.0;
+    bool buy = false;
+    if (direction_short && it->second.is_short()) {
+      qty = std::abs(it->second.quantity);
+      buy = true;  // 平空 = 买入
+    } else {
+      qty = it->second.available;
+      buy = false;
+    }
+    if (qty <= 0 || price <= 0) return;
+    submit_order(sym, buy, qty, true, price, tag, now);
+  }
+
   void close_pos(size_t sym, const std::string& tag, ClockNs now, double fraction = 1.0) {
     auto it = acct.positions.find(symbols[sym]);
     if (it == acct.positions.end()) return;
@@ -360,16 +390,32 @@ struct Engine {
       if (has_open_order(s)) continue;
 
       if (!flat && (direction_short || available > 0) && it->second.avg_cost > 0) {
-        double pnl = direction_short ? 1.0 - cols[s].close[i] / it->second.avg_cost
-                                     : cols[s].close[i] / it->second.avg_cost - 1.0;
-        // 止损/止盈来自 spec（与 Python CustomRuleStrategy 同源），不是 StrategyParams 默认
-        if (p.spec.stop_loss > 0 && pnl <= -p.spec.stop_loss) {
-          close_pos(s, "stop_loss", now);
-          continue;
+        // 盘中触发：用当日 low/high 判断条件价是否被穿越，而不是收盘价。
+        //
+        // 收盘价判断等于「一天只看一次」，那一天盘中的跌幅完全吃不到。实测
+        // 2026-11-05 NVDA 单日 −9.26%，其中开盘缺口只占 −2.03%，其余
+        // −7.38% 全在盘中 —— 收盘才反应等于已经跌完。
+        //
+        // 成交价：开盘价已越过条件价时按开盘价（跳空成交不到条件价），
+        // 否则按条件价。方向不同的"保守"取法见 resolve_exit_price()。
+        if (p.spec.stop_loss > 0) {
+          const double stop_price = it->second.avg_cost * (1.0 - p.spec.stop_loss);
+          const bool crossed =
+              direction_short ? cols[s].high[i] >= stop_price : cols[s].low[i] <= stop_price;
+          if (crossed) {
+            close_pos_at(s, "stop_loss", now, exit_fill_price(cols[s].open[i], stop_price, true));
+            continue;
+          }
         }
-        if (p.spec.take_profit > 0 && pnl >= p.spec.take_profit) {
-          close_pos(s, "take_profit", now);
-          continue;
+        if (p.spec.take_profit > 0) {
+          const double tp_price = it->second.avg_cost * (1.0 + p.spec.take_profit);
+          const bool crossed =
+              direction_short ? cols[s].low[i] <= tp_price : cols[s].high[i] >= tp_price;
+          if (crossed) {
+            close_pos_at(s, "take_profit", now,
+                         exit_fill_price(cols[s].open[i], tp_price, false));
+            continue;
+          }
         }
       }
       if (flat) {

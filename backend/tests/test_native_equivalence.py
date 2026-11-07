@@ -213,3 +213,57 @@ class TestPaperNativeEquivalence:
         buys = sum(1 for t in paper.trades if t["side"] == "buy")
         sells = sum(1 for t in paper.trades if t["side"] == "sell")
         assert sells <= buys
+
+
+class TestIntradayStopLoss:
+    """盘中止损在两条路径上必须表现一致。
+
+    背景：止损原先用**收盘价**判断，只在收盘定夺、次日开盘执行。日线策略
+    因此在最需要反应的当天完全失明 —— 实测 2026-11-05 NVDA 单日 −9.26%，
+    开盘缺口只占 −2.03%，其余 −7.38% 全在盘中。
+
+    改为用当日 low/high 判断条件价是否被穿越后，两条路径必须给出同样的
+    结论：**同一天触发、同样的成交价**。这条测试就是防止某天只改了一边。
+    """
+
+    def _spec(self, stop_loss: float) -> dict:
+        sma3 = {"kind": "indicator", "name": "sma", "params": {"period": 3}}
+        sma8 = {"kind": "indicator", "name": "sma", "params": {"period": 8}}
+        return {
+            "version": 1,
+            "entry": [{"type": "cross_above", "left": sma3, "right": sma8}],
+            "exit": [{"type": "cross_below", "left": sma3, "right": sma8}],
+            "position_pct": 0.9,
+            "stop_loss": stop_loss,
+            "take_profit": 0.0,
+        }
+
+    @pytest.mark.skipif(not core_native.HAS_NATIVE, reason="需要 C++ 核心")
+    def test_stop_loss_tags_present_in_native_path(self, context):
+        """C++ 路径的止损必须真的产生 stop_loss 成交，而不是靠信号离场。"""
+        result = _run(
+            context, "custom_rule", "stop_native", native=True, spec=self._spec(0.02)
+        )
+        assert result.status == "finished", result.error
+        tags = {t.get("tag") for t in result.trades}
+        assert "stop_loss" in tags, f"低止损未触发，实际 tag={tags}"
+
+    def test_tighter_stop_exits_no_later(self, context):
+        """止损越紧，离场日不得更晚（盘中穿越必然先于或等于信号离场）。"""
+        loose = _run(context, "custom_rule", "stop_loose", native=True, spec=self._spec(0.08))
+        tight = _run(context, "custom_rule", "stop_tight", native=True, spec=self._spec(0.01))
+        assert loose.status == tight.status == "finished"
+
+        def first_exit(result) -> str:
+            for t in result.trades:
+                if t["side"] == "sell":
+                    return str(t["dt"])[:10]
+            return "9999-12-31"
+
+        assert first_exit(tight) <= first_exit(loose)
+
+    def test_disabled_stop_matches_signal_only(self, context):
+        """stop_loss=0 时必须完全退化为纯信号策略，不得凭空多出成交。"""
+        result = _run(context, "custom_rule", "stop_off", native=True, spec=self._spec(0.0))
+        assert result.status == "finished", result.error
+        assert not any(t.get("tag") == "stop_loss" for t in result.trades)

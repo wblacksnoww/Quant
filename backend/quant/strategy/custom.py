@@ -63,6 +63,7 @@ from .indicators import (
 from .indicators import (
     INDICATOR_WIDTH_BOUNDS as _WIDTH_BOUNDS,
 )
+from .intraday import IntradayGuard
 from .registry import register_strategy
 
 try:  # C++ 拼装策略求值器（必需：构建产物由 Docker/CI 保证）
@@ -424,6 +425,8 @@ class CustomRuleStrategy(Strategy):
         raw = params.get("spec") if isinstance(params, Mapping) else None
         self._native = _core_native._native.SpecEvaluator(raw)
         self._native_cache: dict[str, Any] = {}  # symbol → numpy 列缓存（避免每 bar 重建）
+        # 盘中守卫：同一根 bar 上止损/止盈各只触发一次，跨日自动重置
+        self._intraday = IntradayGuard()
         if self._is_graph:
             self._min_rows = graph_lookback(self.spec)
             self.log(
@@ -519,6 +522,16 @@ class CustomRuleStrategy(Strategy):
         for bar in bars.values():
             self._on_symbol(bar)
 
+    @staticmethod
+    def _condition_price(cost: float, pct: float, *, below: bool) -> float | None:
+        """把成本价与百分比阈值换算成绝对条件价。
+
+        ``pct <= 0`` 表示该条件未启用，返回 None 让触发模块跳过。
+        """
+        if pct is None or pct <= 0 or cost <= 0:
+            return None
+        return cost * (1 - pct) if below else cost * (1 + pct)
+
     def _on_symbol(self, bar: Bar) -> None:
         frame = self.history(bar.symbol, self._min_rows)
         if self._uses_news:
@@ -530,16 +543,20 @@ class CustomRuleStrategy(Strategy):
 
         pos = self.position(bar.symbol)
 
-        # --- 先管持仓：止损 / 止盈 ------------------------------------- #
+        # --- 先管持仓：盘中触发止损 / 止盈 ------------------------------- #
+        # 旧实现用 `bar.close / avg_cost` 判断，只在收盘定夺、次日开盘执行。
+        # 实测 2026-11-05 NVDA 单日 −9.26% 中，开盘缺口只占 −2.03%，
+        # 其余 −7.38% 发生在盘中 —— 收盘才反应等于已经跌完。
+        # 改为用 bar 的 low/high 判断盘中是否穿越条件价，触发即离场。
         if not pos.is_flat and pos.available > 0 and pos.avg_cost > 0:
-            pnl = bar.close / pos.avg_cost - 1.0
-            if self.spec.stop_loss > 0 and pnl <= -self.spec.stop_loss:
-                self.log(f"{bar.symbol} 触发止损 {pnl:.2%}")
-                self.close(bar.symbol, tag="stop_loss")
-                return
-            if self.spec.take_profit > 0 and pnl >= self.spec.take_profit:
-                self.log(f"{bar.symbol} 触发止盈 {pnl:.2%}")
-                self.close(bar.symbol, tag="take_profit")
+            guard_result = self._intraday.evaluate(
+                bar,
+                stop_loss=self._condition_price(pos.avg_cost, self.spec.stop_loss, below=True),
+                take_profit=self._condition_price(pos.avg_cost, self.spec.take_profit, below=False),
+            )
+            if guard_result.triggered:
+                self.log(f"{bar.symbol} 盘中触发 {guard_result.kind.value}：{guard_result.detail}")
+                self.close(bar.symbol, tag=guard_result.kind.value)
                 return
 
         # --- 信号：C++ SpecEvaluator（与回测/网关同一份解释器） ---------- #
