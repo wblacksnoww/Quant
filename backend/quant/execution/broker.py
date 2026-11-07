@@ -138,9 +138,16 @@ class SimBroker(Broker):
                 return order
             order.meta["frozen_cash"] = frozen
         else:
-            # 开空部分按保证金冻结现金：空头占用购买力，不能再拿去做多
+            # 开空部分按保证金冻结现金：空头占用购买力，不能再拿去做多。
+            #
+            # 必须把本单从「在途卖单」里排除：submit 开头已经把 order 登记进
+            # _orders（状态 PENDING，is_open=True），_sellable 若把它算进 pending，
+            # 全额平仓单会得到 sellable=0 → 被误判成全额裸卖空 → 冻结保证金 →
+            # 现金不足直接拒单，策略于是卡在持仓状态再也平不掉。
+            # C++ core.cpp 的 Broker::submit 一直是 sellable(sym, order.id)，
+            # 这里与 _validate() 及 C++ 侧保持同一口径。
             rules = rules_for(order.symbol)
-            extra_short = max(0.0, order.quantity - self._sellable(order.symbol))
+            extra_short = max(0.0, order.quantity - self._sellable(order.symbol, exclude_id=order.id))
             if extra_short > 0 and rules.can_short:
                 margin = self._estimate_short_margin(order, extra_short)
                 try:

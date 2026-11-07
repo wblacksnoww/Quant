@@ -141,9 +141,11 @@ class LiveBroker(Broker):
                 return order
             order.meta["frozen_cash"] = frozen
         else:
-            # 开空部分冻结保证金（与 SimBroker 同一口径）
+            # 开空部分冻结保证金（与 SimBroker 同一口径）。
+            # 同 SimBroker.submit：本单已登记进订单簿，_sellable 必须排除它，
+            # 否则全额平仓单会被算成裸卖空、冻结保证金并拒单。
             rules = rules_for(order.symbol)
-            extra_short = max(0.0, order.quantity - self._sellable(order.symbol))
+            extra_short = max(0.0, order.quantity - self._sellable(order.symbol, exclude_id=order.id))
             if extra_short > 0 and rules.can_short:
                 margin = self._estimate_short_margin(order, extra_short)
                 try:
