@@ -108,6 +108,7 @@ class TradingSession:
         news: Any = None,
         direction: str = "long",
         event_calendar: Any = None,
+        bar_interval: str = "1d",
     ) -> None:
         self.account = account
         self.broker = broker
@@ -130,6 +131,7 @@ class TradingSession:
             news=news,
             direction=direction,
             event_calendar=event_calendar,
+            bar_interval=bar_interval,
         )
         self.strategy = strategy_cls(self.ctx, strategy_params)
         self.equity_curve: list[dict[str, Any]] = []

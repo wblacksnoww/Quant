@@ -126,24 +126,34 @@ def is_market_open(market: str = "CN", moment: datetime | None = None) -> bool:
 
     * A 股：09:30-11:30、13:00-15:00（北京时间）
     * 港股：09:30-12:00、13:00-16:00（北京时间）
-    * 美股：09:30-16:00（按美东时间；夏令时 UTC-4 / 冬令时 UTC-5 统一按 UTC-4 近似，
-      冬令时多算 1 小时）
+    * 美股：09:30-16:00（美东时间，夏令时/冬令时由 ZoneInfo 自动处理）
     * 虚拟货币：7×24 恒开（任何时刻均为开市）
     """
-    from datetime import timedelta, timezone
+    from zoneinfo import ZoneInfo
 
-    offsets = {"CN": 8, "HK": 8, "US": -4}
+    # 用 IANA 时区名而不是固定偏移：美股夏令时 UTC-4、冬令时 UTC-5，
+    # 写死 -4 会让冬令时整体错一小时 —— 美东 16:30 已收盘却被判成开市、
+    # 15:00 还在交易却被判成闭市。
+    zones = {
+        "CN": "Asia/Shanghai",
+        "HK": "Asia/Hong_Kong",
+        "US": "America/New_York",
+    }
     windows = {
         "CN": ((9, 30), (11, 30), (13, 0), (15, 0)),
         "HK": ((9, 30), (12, 0), (13, 0), (16, 0)),
         "US": ((9, 30), (16, 0), None, None),
     }
     key = str(market).strip().upper() or "CN"
+    # 虚拟货币 7×24 连续交易：周末与任何时刻都不休市
     if key == "CRYPTO":
         return True
-    if key not in offsets:
+    if key not in windows:
         key = "CN"
-    local = (moment or datetime.now(UTC)).astimezone(timezone(timedelta(hours=offsets[key])))
+    base = moment or datetime.now(UTC)
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=UTC)
+    local = base.astimezone(ZoneInfo(zones[key]))
     if local.weekday() >= 5:
         return False
     minutes = local.hour * 60 + local.minute

@@ -18,6 +18,7 @@ import pandas as pd
 from ..core.clock import SimClock
 from ..core.events import EventBus, EventRecorder, EventType
 from ..core.market_calendar import StampSemantics, bar_timestamp, market_of
+from ..core.markets import Market
 from ..core.portfolio import Account
 from ..core.types import Bar
 from ..data.store import MarketDataService
@@ -570,8 +571,23 @@ class BacktestEngine(BaseEngine):
 
         return cb
 
+    def _bar_moment(self, stamp: object, market: Market) -> datetime:
+        """把一根 bar 的时间戳翻译成 PIT 时刻（引擎内唯一入口）。
+
+        分钟级 bar 自带精确时刻，必须保真 —— 若统一展开成"当天收盘"，7×24
+        的加密行情一天 1440 根 bar 会压成同一时刻，新闻 PIT 与事件窗口全废。
+        ``bar_interval`` 是权威信号，不靠"有无时分秒"猜（加密的 00:00 bar
+        与日线时间戳完全相同）。
+        """
+        return bar_timestamp(
+            pd.Timestamp(stamp).to_pydatetime(),
+            market,
+            semantics=self._stamp_semantics,
+            intraday=self.config.bar_interval != "1d",
+        )
+
     def _news_moments(self, symbol: str, stamps: pd.Series) -> list[datetime]:
-        """把 bar 日期序列翻译成新闻因子的 PIT 时刻。
+        """把 bar 时间戳序列翻译成新闻因子的 PIT 时刻。
 
         这一步是时区正确性的唯一入口。`frame["date"]` 是**交易所当地日期**
         的 naive 时间戳（恒为 00:00），而新闻的 `published_at` 是 **UTC**。
@@ -582,13 +598,13 @@ class BacktestEngine(BaseEngine):
           造成一整天的归日错位。
         * 实测崩盘日附近一天有 41 条新闻被归错日。
 
-        改用 :func:`quant.core.market_calendar.bar_timestamp` 后，bar 被翻译成
+        改用 :func:`quant.core.market_calendar.bar_timestamp` 后，日线 bar 被翻译成
         「该市场当天收盘时刻」（美股=美东 16:00 → UTC 21:00），当天全天新闻
         可见，信号在收盘后产生、次一交易日开盘执行 —— 既无未来函数，也
-        不会白丢一天。
+        不会白丢一天。分钟级 bar 则保留其自带时刻。
         """
         market = market_of(symbol)
-        return [bar_timestamp(row.to_pydatetime(), market, semantics=self._stamp_semantics) for row in stamps]
+        return [self._bar_moment(row, market) for row in stamps]
 
     def _position_scales(self, symbol: str, frame: pd.DataFrame) -> np.ndarray | None:
         """按 bar 计算事件窗口的仓位缩放因子（无事件日历时返回 None）。
@@ -603,13 +619,7 @@ class BacktestEngine(BaseEngine):
         if not self.events or not len(frame):
             return None
         market = market_of(symbol)
-        values = [
-            self.events.scale_at(
-                bar_timestamp(pd.Timestamp(ts).to_pydatetime(), market, semantics=self._stamp_semantics),
-                market,
-            ).scale
-            for ts in frame["date"]
-        ]
+        values = [self.events.scale_at(self._bar_moment(ts, market), market).scale for ts in frame["date"]]
         return np.asarray(values, dtype="float64")
 
     def _news_extras(
@@ -784,6 +794,7 @@ class BacktestEngine(BaseEngine):
             news=self.news,
             direction=cfg.direction,
             event_calendar=self.events,
+            bar_interval=cfg.bar_interval,
         )
 
         # 把订单/成交也转给记录器（若提供）

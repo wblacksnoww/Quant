@@ -106,20 +106,44 @@ def bar_timestamp(
     market: Market | None = None,
     *,
     semantics: StampSemantics = StampSemantics.SESSION_CLOSE,
+    intraday: bool | None = None,
 ) -> datetime:
-    """把一根 bar 的日期翻译成该 bar 代表的具体时刻（带时区）。
+    """把一根 bar 的时间戳翻译成它代表的**具体时刻**（带时区）。
 
     :param day: bar 的日期（naive 日期或 datetime）
     :param market: 所属市场；None 时按 A 股处理（历史默认）
     :param semantics: 时间戳语义，见 :class:`StampSemantics`
+    :param intraday: 是否为分钟级 bar；None 时按「有无时分秒」自动推断
+
+    两种输入形态，处理方式不同：
+
+    * **纯日期 / 日线 bar** —— 按 ``semantics`` 展开成该交易日的开盘或收盘时刻。
+    * **分钟级 bar** —— 数据本身携带精确时刻，直接用（收盘语义下 +1 分钟，
+      表示 bar 走完）。若展开成"当天收盘"，一天内所有 bar 会压成同一时刻，
+      新闻 PIT 与事件窗口全部失真。虚拟货币 7×24、且分钟级回测只有 Crypto
+      支持，这个场景是常态而非边角。
+
+    ``intraday`` 为什么要显式给：加密市场 7×24 的第一根 1 分钟 bar 就是
+    00:00，与日线时间戳完全相同，靠"有无时分秒"推断必然误判。
     """
+    tz = market_tz(market or _DEFAULT_MARKET)
     if isinstance(day, datetime):
+        if day.tzinfo is not None:
+            return day
+        if intraday is None:
+            intraday = (day.hour, day.minute, day.second) != (0, 0, 0)
+        if intraday:
+            moment = day.replace(tzinfo=tz)
+            if semantics is StampSemantics.SESSION_OPEN:
+                return moment
+            return moment + timedelta(minutes=1)
         day = day.date()
+
     if market is None:
         market = _DEFAULT_MARKET
 
     if semantics is StampSemantics.BAR_DATE:
-        return datetime.combine(day, time(23, 59, 59), tzinfo=market_tz(market))
+        return datetime.combine(day, time(23, 59, 59), tzinfo=tz)
 
     opens, closes = session_bounds(market, day)
     return opens if semantics is StampSemantics.SESSION_OPEN else closes
@@ -146,13 +170,18 @@ def local_day_of(moment: datetime, market: Market) -> date:
     return utc_to_market(moment, market).date()
 
 
-def next_trading_day(day: date) -> date:
-    """下一个工作日（仅跳过周末，不含节假日历）。
+def next_trading_day(day: date, market: Market | None = None) -> date:
+    """下一个交易日。
+
+    * 股票市场：仅跳过周末（不含节假日历）。
+    * 虚拟货币：**7×24 无休市**，次日即下一交易日。
 
     节假日需要交易所日历，当前数据源不提供；这里只解决「周六日」这个
     最常见、也最容易造成整周错位的情形。真正的节假日需接入交易所日历。
     """
     nxt = day + timedelta(days=1)
+    if market is Market.CRYPTO:
+        return nxt
     while nxt.weekday() >= 5:
         nxt += timedelta(days=1)
     return nxt

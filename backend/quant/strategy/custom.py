@@ -36,11 +36,13 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 import pandas as pd
 
 from ..core.market_calendar import StampSemantics, bar_timestamp, market_of
+from ..core.markets import Market
 from ..core.types import Bar
 from . import indicators as ta
 from .base import ParamSpec, Strategy
@@ -455,6 +457,21 @@ class CustomRuleStrategy(Strategy):
             if operand.field in NEWS_FIELDS
         }
 
+    def _bar_moment(self, stamp: object, market: Market) -> datetime:
+        """把一根 bar 的时间戳翻译成 PIT 时刻（本策略内的唯一入口）。
+
+        分钟级 bar 必须保留自带时刻：7×24 的加密行情一天 1440 根 bar，
+        统一展开成"当天收盘"会让新闻 PIT 与事件窗口全部失真。
+        周期由 ``ctx.bar_interval`` 给出，不靠"有无时分秒"推断 ——
+        加密市场的 00:00 bar 与日线时间戳完全一样。
+        """
+        return bar_timestamp(
+            pd.Timestamp(stamp).to_pydatetime(),
+            market,
+            semantics=self._stamp_semantics,
+            intraday=getattr(self.ctx, "bar_interval", "1d") != "1d",
+        )
+
     def _attach_news(self, frame: pd.DataFrame, symbol: str) -> pd.DataFrame:
         """把新闻因子按每根 bar 的时点展开成列（PIT），供字段条件直接使用。
 
@@ -465,10 +482,7 @@ class CustomRuleStrategy(Strategy):
         """
         out = frame.copy()
         market = market_of(symbol)
-        as_ofs = [
-            bar_timestamp(pd.Timestamp(ts).to_pydatetime(), market, semantics=self._stamp_semantics)
-            for ts in out["date"]
-        ]
+        as_ofs = [self._bar_moment(ts, market) for ts in out["date"]]
         # 实时模式的“今日 bar”日期是 00:00，必须用当前时刻判断新闻可见性；
         # 回测时 ctx.now 就是当前 bar 的时间，结果一致。
         if as_ofs:
@@ -583,7 +597,15 @@ class CustomRuleStrategy(Strategy):
         if not self._events:
             return base
         market = market_of(bar.symbol)
-        decision = self._events.scale_at(bar.dt, market)
+        # bar.dt 是 bar 的**起始时刻**：日线为当地 00:00，分钟线为分钟起点。
+        # 日线要按收盘时刻判定（当天全天处于窗口内），分钟线直接用起点。
+        moment = bar_timestamp(
+            bar.dt,
+            market,
+            semantics=self._stamp_semantics,
+            intraday=bar.freq != "1d",
+        )
+        decision = self._events.scale_at(moment, market)
         if decision.reduced:
             self.log(f"{bar.symbol} {decision.describe()}")
         return base * decision.scale

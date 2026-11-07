@@ -6,6 +6,7 @@
 #include <pybind11/stl.h>
 
 #include <cmath>
+#include <ctime>
 
 namespace py = pybind11;
 namespace qcore {
@@ -21,6 +22,14 @@ struct StrategyParams {
 };
 
 // 内置策略 / 拼装策略共用的下单辅助（镜像 strategy.base 的 _size 与 order_target_percent）
+// 引擎日志条目。C++ 侧只产出少量关键事件（事件窗口减仓、风控拒单），
+// 格式与 Python 侧 {ts, level, message} 对齐，回测结果里可直接合并展示。
+struct LogEntry {
+  std::string ts;
+  std::string level;
+  std::string message;
+};
+
 struct Engine {
   std::vector<std::string> symbols;
   std::vector<Columns> cols;                       // 每标的列
@@ -38,7 +47,7 @@ struct Engine {
   // Python 路径靠 StrategyContext.warmup 拦截；这里对应拦截，
   // 否则两条路径在预热段行为不一致，等价性测试会失败。
   ClockNs trade_start_ns = 0;
-  std::vector<std::string> logs;
+  std::vector<LogEntry> logs;
   // 内置策略状态（每标的）
   std::unordered_map<std::string, Indicator> dual_fast, dual_slow, rsi_state;
   std::optional<int> last_rebalance_day;
@@ -55,6 +64,20 @@ struct Engine {
     // NaN 参与乘法会把仓位毁成 0，务必挡掉
     if (!(v >= 0.0)) return 1.0;
     return std::min(v, 1.0);
+  }
+
+  // 记一条引擎日志。时间戳用 bar 时刻的纳秒偏移转成 ISO 字符串，
+  // 与 Python 侧 datetime.isoformat() 观感一致即可（不追求逐字节相同）。
+  void log_at(ClockNs now, const std::string& level, const std::string& message) {    // 日志量有上限：分钟级回测 7×24 跑一年会到百万根 bar，
+    // 无节制地记会让结果体膨胀到传不动。
+    if (logs.size() >= 500) return;
+    int64_t secs = now / 1000000000LL;
+    std::time_t t = static_cast<std::time_t>(secs);
+    std::tm tm{};
+    gmtime_r(&t, &tm);
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S", &tm);
+    logs.push_back({std::string(buf), level, message});
   }
 
   Engine(const std::vector<std::string>& syms, double cash, const CostModel& cost, double vol_pct,
@@ -432,7 +455,16 @@ struct Engine {
       }
       if (flat) {
         // 事件窗口内减仓：乘数作用在目标仓位上（与 Python _target_percent 对齐）
-        if (entry) buy_percent(s, p.spec.position_pct * scale_at(s, i), "entry", now);
+        if (entry) {
+          const double scale = scale_at(s, i);
+          if (scale < 1.0) {
+            log_at(now, "info",
+                   sym_name + " 事件窗口减仓：目标仓位 " +
+                       std::to_string(static_cast<int>(p.spec.position_pct * 100)) + "% -> " +
+                       std::to_string(static_cast<int>(p.spec.position_pct * scale * 100)) + "%");
+          }
+          buy_percent(s, p.spec.position_pct * scale, "entry", now);
+        }
       } else if (direction_short || available > 0) {
         if (exit) close_pos(s, "exit", now);
       }
@@ -814,7 +846,20 @@ py::dict run_backtest_native(
   out["orders"] = orders;
   out["positions"] = positions;
   out["steps"] = static_cast<uint64_t>(total);
-  out["logs"] = py::list();
+  // 导出引擎日志。此前恒为空列表，导致 C++ 路径下所有引擎侧提示被静默丢弃
+  // （事件窗口减仓、风控拒单等），结果里看不到任何痕迹，排查时容易
+  // 误判成"策略没执行"。格式与 Python 侧一致：{ts, level, message}。
+  {
+    py::list logs;
+    for (const auto& line : eng.logs) {
+      py::dict item;
+      item["ts"] = py::str(line.ts);
+      item["level"] = py::str(line.level);
+      item["message"] = py::str(line.message);
+      logs.append(item);
+    }
+    out["logs"] = logs;
+  }
   return out;
 }
 

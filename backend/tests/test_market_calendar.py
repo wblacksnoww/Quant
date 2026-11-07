@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -124,6 +124,78 @@ class TestNextTradingDay:
 
     def test_midweek_advances_one_day(self):
         assert next_trading_day(date(2026, 11, 4)) == date(2026, 11, 5)
+
+    def test_crypto_never_skips_weekend(self):
+        """7×24 连续交易：周六就是下一交易日，不存在"等到周一"。"""
+        from quant.core.market_calendar import Market
+
+        friday = date(2026, 11, 6)
+        assert next_trading_day(friday, Market.CRYPTO) == date(2026, 11, 7)
+        assert next_trading_day(date(2026, 11, 7), Market.CRYPTO) == date(2026, 11, 8)
+
+    def test_crypto_wraps_over_month_end(self):
+        from quant.core.market_calendar import Market
+
+        assert next_trading_day(date(2026, 11, 30), Market.CRYPTO) == date(2026, 12, 1)
+
+
+class TestCryptoSession:
+    """虚拟货币 7×24：开盘 UTC 00:00、收盘 UTC 23:59:59，无休市日。"""
+
+    def test_crypto_opens_at_utc_midnight(self):
+        assert bar_timestamp(date(2026, 11, 7), Market.CRYPTO, semantics=StampSemantics.SESSION_OPEN) == (
+            datetime(2026, 11, 7, 0, 0, tzinfo=UTC)
+        )
+
+    def test_crypto_closes_at_utc_day_end(self):
+        moment = bar_timestamp(date(2026, 11, 7), Market.CRYPTO)
+        assert moment.hour == 23 and moment.minute == 59
+        assert moment.utcoffset() == timedelta(0)
+
+    def test_crypto_weekend_has_a_bar(self):
+        """周六也有完整交易日 —— 若这里退化成"跳过周末"，加密回测会少掉 2/7 的行情。"""
+        saturday = date(2026, 11, 7)
+        assert saturday.weekday() == 5
+        moment = bar_timestamp(saturday, Market.CRYPTO)
+        assert moment.date() == saturday
+
+
+class TestIntradayBarTimestamp:
+    """分钟级 bar 必须保留自带时刻。
+
+    7×24 的加密行情一天 1440 根 bar，若统一展开成"当天收盘"，新闻 PIT 与
+    事件窗口会全部压到同一时刻 —— 等于把一天的所有决策合并成一次。
+    """
+
+    def test_minute_bars_keep_distinct_moments(self):
+        a = bar_timestamp(datetime(2026, 11, 7, 9, 31), Market.CRYPTO, intraday=True)
+        b = bar_timestamp(datetime(2026, 11, 7, 15, 47), Market.CRYPTO, intraday=True)
+        assert a != b
+        assert (a.hour, a.minute) == (9, 32)  # 收盘语义 = bar 走完
+        assert (b.hour, b.minute) == (15, 48)
+
+    def test_open_semantics_is_bar_start(self):
+        moment = bar_timestamp(
+            datetime(2026, 11, 7, 9, 31), Market.CRYPTO, semantics=StampSemantics.SESSION_OPEN, intraday=True
+        )
+        assert (moment.hour, moment.minute) == (9, 31)
+
+    def test_midnight_bar_is_ambiguous_without_flag(self):
+        """加密 00:00 的 1 分钟 bar 与日线时间戳完全相同 —— 必须靠 intraday 显式区分。"""
+        stamp = datetime(2026, 11, 7, 0, 0)
+        as_daily = bar_timestamp(stamp, Market.CRYPTO, intraday=False)
+        as_minute = bar_timestamp(stamp, Market.CRYPTO, intraday=True)
+        assert as_daily.hour == 23  # 展开成当天收盘
+        assert as_minute.hour == 0 and as_minute.minute == 1  # bar 走完
+
+    def test_daily_bars_still_expand(self):
+        """日线行为不能被上面的改动带偏。"""
+        assert bar_timestamp(date(2026, 11, 6), Market.US).hour == 16
+        assert bar_timestamp(datetime(2026, 11, 6, 0, 0), Market.US).hour == 16
+
+    def test_intraday_respects_market_timezone(self):
+        moment = bar_timestamp(datetime(2026, 11, 6, 9, 31), Market.US, intraday=True)
+        assert moment.utcoffset() == timedelta(hours=-5)  # 冬令时 EST
 
 
 class TestRegressionKnownOffsets:

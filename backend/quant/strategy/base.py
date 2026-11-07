@@ -130,6 +130,7 @@ class StrategyContext:
         news: Any = None,
         direction: str = "long",
         event_calendar: Any = None,
+        bar_interval: str = "1d",
     ) -> None:
         self.account = account
         self.broker = broker
@@ -137,6 +138,10 @@ class StrategyContext:
         self.bus = bus
         self.strategy_name = strategy_name
         self.risk = risk
+        # bar 周期。决定 bar 时间戳的翻译方式：日线要展开成"当天收盘"，
+        # 分钟级必须保留自带时刻（7×24 的加密行情一天 1440 根 bar，
+        # 压成同一时刻会让新闻 PIT 与事件窗口全部失真）。
+        self.bar_interval = bar_interval or "1d"
         # 事件日历（可选）：非空时策略可在已知风险窗口（选举、FOMC）内
         # 缩放目标仓位。类型为 quant.strategy.event_calendar.EventCalendar。
         self.event_calendar = event_calendar
