@@ -150,18 +150,22 @@ class TestNewsAsOfAndWindow:
         assert news.windows == {"1d"}, f"news_sentiment_1d 应只请求 1d，实际 {news.windows}"
 
     def test_as_of_matches_bar_dates(self, context):
-        """as_of 必须是"喂进去的某根 bar 的时间戳"，不能是运行时刻。
+        """as_of 必须是"喂进去的某根 bar 换算出的时刻"，不能是运行时刻。
 
         **不要改成 `lo <= as_of <= hi`（lo/hi 取配置区间）**：引擎会为了预热
         指标多加载 `period` 根 bar（见 `BacktestEngine._load_frames`），这些
         bar 同样要算新闻列，as_of 自然早于 `config.start`。按配置区间断言等于
         禁止预热，会把这个功能钉死。
 
-        真正要守的是两件事：
-        1. as_of 只能来自数据里的 bar 时间戳（日线为 UTC 00:00），
-           而不是 `datetime.now()` —— 后者会让整段回测看到同一份"最新"新闻，
-           PIT 彻底失效且不会报错。
-        2. 取值范围仍受数据边界约束：不得晚于区间末，也不得比预热窗口更早
+        真正要守的是四件事：
+        1. as_of 的**日期**必须来自数据里的 bar 日期，而不是 `datetime.now()`
+           —— 后者会让整段回测看到同一份"最新"新闻，PIT 彻底失效且不报错。
+        2. as_of 的**时分秒**必须落在该市场当天的收盘时刻，而不是 00:00。
+           bar 的 date 是交易所当地日期，新闻的 published_at 是 UTC，两者
+           直接比会错位一整天（实测崩盘日附近 41 条新闻归错日）。换算见
+           :func:`quant.core.market_calendar.bar_timestamp`。
+        3. 必须带时区，否则无法确定它对应哪个绝对时刻。
+        4. 取值范围仍受数据边界约束：不得晚于区间末，也不得比预热窗口更早
            （更早说明取数越权，拿了不该看的 bar）。
         """
         news = RecordingNewsSource()
@@ -173,11 +177,15 @@ class TestNewsAsOfAndWindow:
         assert not out_of_range, (
             f"{len(out_of_range)} 次 as_of 越出数据可用范围 [{lo}, {hi}]，例 {out_of_range[:3]}"
         )
-        # 日线 bar 的时间戳恒为 00:00；若出现分秒，说明传的是运行时刻。
-        off_grid = [a for a in news.as_ofs if (a.hour, a.minute, a.second, a.microsecond) != (0, 0, 0, 0)]
+        # 每根日线 bar 都应换算成该市场当天的收盘时刻，不能仍是 00:00。
+        off_grid = [
+            a
+            for a in news.as_ofs
+            if (a.hour, a.minute) == (0, 0) or a.tzinfo is None
+        ]
         assert not off_grid, (
-            f"{len(off_grid)} 次 as_of 不落在日线 bar 时间戳上，例 {off_grid[:3]}；"
-            "形态是 datetime.now() 而非 bar 自身时间，PIT 已失效"
+            f"{len(off_grid)} 次 as_of 未换算成收盘时刻或缺少时区，例 {off_grid[:3]}；"
+            "00:00 口径会让当天新闻滞后一个交易日，naive 时间无法与 UTC 新闻对齐"
         )
         assert len(news.as_ofs) >= 100, f"只问了 {len(news.as_ofs)} 次，覆盖不足"
 

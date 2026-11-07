@@ -17,6 +17,7 @@ import pandas as pd
 
 from ..core.clock import SimClock
 from ..core.events import EventBus, EventRecorder, EventType
+from ..core.market_calendar import StampSemantics, bar_timestamp, market_of
 from ..core.portfolio import Account
 from ..core.types import Bar
 from ..data.store import MarketDataService
@@ -136,11 +137,13 @@ class BacktestEngine(BaseEngine):
         bus: EventBus | None = None,
         news: Any = None,
         frames: dict[str, pd.DataFrame] | None = None,
+        stamp_semantics: StampSemantics = StampSemantics.SESSION_CLOSE,
     ) -> None:
         super().__init__(config)
         self.data = data
         self.recorder = recorder
         self.news = news
+        self._stamp_semantics = stamp_semantics
         self.bus = bus or EventBus(f"backtest:{config.run_id}")
         self.engine_bus = self.bus
         self._recorder_events = EventRecorder(self.bus, limit=2000)
@@ -558,6 +561,29 @@ class BacktestEngine(BaseEngine):
 
         return cb
 
+    def _news_moments(self, symbol: str, stamps: pd.Series) -> list[datetime]:
+        """把 bar 日期序列翻译成新闻因子的 PIT 时刻。
+
+        这一步是时区正确性的唯一入口。`frame["date"]` 是**交易所当地日期**
+        的 naive 时间戳（恒为 00:00），而新闻的 `published_at` 是 **UTC**。
+        直接拿 bar 的 00:00 去比，等于把 UTC 与当地日历混用：
+
+        * 美股 2026-11-05 的 bar 若按 00:00 解释，当天 09:30 开盘后才发布的
+          新闻全部“看不见”，且 UTC 16:00~23:59 的新闻会落到次日凌晨，
+          造成一整天的归日错位。
+        * 实测崩盘日附近一天有 41 条新闻被归错日。
+
+        改用 :func:`quant.core.market_calendar.bar_timestamp` 后，bar 被翻译成
+        「该市场当天收盘时刻」（美股=美东 16:00 → UTC 21:00），当天全天新闻
+        可见，信号在收盘后产生、次一交易日开盘执行 —— 既无未来函数，也
+        不会白丢一天。
+        """
+        market = market_of(symbol)
+        return [
+            bar_timestamp(row.to_pydatetime(), market, semantics=self._stamp_semantics)
+            for row in stamps
+        ]
+
     def _news_extras(
         self,
         symbol: str,
@@ -574,12 +600,13 @@ class BacktestEngine(BaseEngine):
         # NewsFactorProvider 的接口是 factor()；早期这里误写成
         # news_factor_at()（那是 Strategy 基类的方法），导致拼装策略一旦
         # 用到新闻字段、走 C++ 路径就 AttributeError。
+        moments = self._news_moments(symbol, stamps)
         by_window: dict[str, list] = {}
         for field in news_fields:
             _, window = NEWS_FIELDS[field]
             if window not in by_window:
                 by_window[window] = [
-                    self.news.factor(symbol, as_of=row.to_pydatetime(), window=window) for row in stamps
+                    self.news.factor(symbol, as_of=at, window=window) for at in moments
                 ]
         extra: dict[str, np.ndarray] = {}
         for field in news_fields:

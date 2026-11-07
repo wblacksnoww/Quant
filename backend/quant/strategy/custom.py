@@ -40,6 +40,7 @@ from typing import Any
 
 import pandas as pd
 
+from ..core.market_calendar import StampSemantics, bar_timestamp, market_of
 from ..core.types import Bar
 from . import indicators as ta
 from .base import ParamSpec, Strategy
@@ -411,6 +412,9 @@ class CustomRuleStrategy(Strategy):
         self._is_graph = isinstance(self.spec, GraphSpec)
         self._news_fields = self._news_fields_used()
         self._uses_news = bool(self._news_fields)
+        # bar 时间戳语义：默认“当天收盘”，使当天发布的新闻在收盘信号里可见。
+        # 引擎可在构造时覆盖，用于复现旧口径或做敏感性分析。
+        self._stamp_semantics = StampSemantics.SESSION_CLOSE
         # 信号计算只走 C++ SpecEvaluator（与回测/网关同一份解释器）。
         # 构建产物由 Docker/CI 保证存在；这里缺失即视为环境损坏，直接报错。
         if _core_native is None or not _core_native.HAS_NATIVE:
@@ -446,9 +450,19 @@ class CustomRuleStrategy(Strategy):
         }
 
     def _attach_news(self, frame: pd.DataFrame, symbol: str) -> pd.DataFrame:
-        """把新闻因子按每根 bar 的时点展开成列（PIT），供字段条件直接使用。"""
+        """把新闻因子按每根 bar 的时点展开成列（PIT），供字段条件直接使用。
+
+        ``frame["date"]`` 是交易所当地日期的 naive 时间戳（恒为 00:00），
+        必须先经 :func:`bar_timestamp` 翻译成该市场当天的收盘时刻，才能与
+        UTC 存储的 ``published_at`` 正确比较。否则美股当天发布的新闻会被
+        判成“还没发生”，而 UTC 深夜的新闻会错落到次日凌晨。
+        """
         out = frame.copy()
-        as_ofs = [pd.Timestamp(ts).to_pydatetime() for ts in out["date"]]
+        market = market_of(symbol)
+        as_ofs = [
+            bar_timestamp(pd.Timestamp(ts).to_pydatetime(), market, semantics=self._stamp_semantics)
+            for ts in out["date"]
+        ]
         # 实时模式的“今日 bar”日期是 00:00，必须用当前时刻判断新闻可见性；
         # 回测时 ctx.now 就是当前 bar 的时间，结果一致。
         if as_ofs:

@@ -1,0 +1,175 @@
+"""交易日历与「bar 时间戳」的语义定义。
+
+**为什么需要这个模块**
+
+系统里有两套互不相干的时间表示，直接比较会错位：
+
+* 新闻的 ``published_at`` —— **UTC naive**（``ingest`` 用 ``utcfromtimestamp``
+  与 ``utcnow_naive()`` 写入）。
+* 日线 bar 的 ``date`` —— **交易所当地日期** naive，恒为 00:00。
+
+把这两者当同一把尺子用，等于把 UTC 时钟和当地日历混着比。实测在
+2026-11-05（NVDA 单日 −9.26%）附近，一天之内就有 41 条新闻被归错日：
+UTC 16:00~23:59 对应东八区次日 00:00~07:59，这批凌晨新闻被算进了
+「已经结束的前一个交易日」。
+
+本模块只做一件事：把「某市场的某根 bar」翻译成**带时区的绝对时刻**，
+供 PIT 比较使用。所有需要和新闻时间对齐的地方都应经由这里，
+不要自己写 ``+timedelta(hours=8)``。
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, time, timedelta
+from enum import Enum
+from zoneinfo import ZoneInfo
+
+from .markets import Market
+
+CN_TZ = ZoneInfo("Asia/Shanghai")
+US_TZ = ZoneInfo("America/New_York")
+HK_TZ = ZoneInfo("Asia/Hong_Kong")
+UTC_TZ = UTC
+
+
+class StampSemantics(str, Enum):
+    """bar 时间戳代表这一天的哪个时刻。
+
+    选定哪个**决定新闻可见性的先后**，不是纯粹的技术细节：
+
+    * :attr:`SESSION_OPEN` —— 当天开盘时刻。语义最保守：bar 只能看到开盘前
+      已发布的新闻，绝无未来函数，但会系统性慢一天。
+    * :attr:`SESSION_CLOSE` —— 当天收盘时刻（默认）。当天全天发布的新闻都
+      可见，信号在收盘后产生、次一交易日开盘执行。这才是日线策略的正确口径。
+    * :attr:`BAR_DATE` —— 当天 23:59（当地）。比收盘更宽松，允许盘后新闻
+      进入当天因子，适合「盘后出消息、次日反应」的场景。
+    """
+
+    SESSION_OPEN = "session_open"
+    SESSION_CLOSE = "session_close"
+    BAR_DATE = "bar_date"
+
+
+# 各市场的常规交易时段（当地时钟），用于把 bar date 展开成绝对时刻。
+# 夏令时由 ZoneInfo 自动处理，不需要手工判断 DST。
+_SESSIONS: dict[Market, tuple[time, time]] = {
+    Market.CN: (time(9, 30), time(15, 0)),
+    Market.US: (time(9, 30), time(16, 0)),
+    Market.HK: (time(9, 30), time(16, 0)),
+    # 加密货币 7×24：以 UTC 零点划分自然日
+    Market.CRYPTO: (time(0, 0), time(23, 59, 59)),
+    # 场外基金按净值日，无盘中概念
+    Market.FUND: (time(0, 0), time(23, 59, 59)),
+}
+
+_MARKET_TZ: dict[Market, ZoneInfo] = {
+    Market.CN: CN_TZ,
+    Market.US: US_TZ,
+    Market.HK: HK_TZ,
+    Market.CRYPTO: UTC_TZ,
+    Market.FUND: CN_TZ,
+}
+
+_DEFAULT_MARKET = Market.CN
+
+
+def market_of(symbol: str) -> Market:
+    """从 ``US:NVDA`` 这类标识里取出市场；无法识别时按 A 股处理。
+
+    解析失败不抛异常：新闻因子在批量回填时会碰到各种脏数据，
+    一个坏标的id不该让整轮回测失败。
+    """
+    head = (symbol or "").split(":", 1)[0].strip().upper()
+    try:
+        return Market(head)
+    except ValueError:
+        return _DEFAULT_MARKET
+
+
+def market_tz(market: Market) -> ZoneInfo:
+    """该市场的展示时区。"""
+    return _MARKET_TZ.get(market, CN_TZ)
+
+
+def session_bounds(market: Market, day: date) -> tuple[datetime, datetime]:
+    """某市场某交易日的（开盘, 收盘）绝对时刻（带时区）。"""
+    tz = market_tz(market)
+    opens, closes = _SESSIONS.get(market, _SESSIONS[_DEFAULT_MARKET])
+    return (
+        datetime.combine(day, opens, tzinfo=tz),
+        datetime.combine(day, closes, tzinfo=tz),
+    )
+
+
+def bar_timestamp(
+    day: date | datetime,
+    market: Market | None = None,
+    *,
+    semantics: StampSemantics = StampSemantics.SESSION_CLOSE,
+) -> datetime:
+    """把一根 bar 的日期翻译成该 bar 代表的具体时刻（带时区）。
+
+    :param day: bar 的日期（naive 日期或 datetime）
+    :param market: 所属市场；None 时按 A 股处理（历史默认）
+    :param semantics: 时间戳语义，见 :class:`StampSemantics`
+    """
+    if isinstance(day, datetime):
+        day = day.date()
+    if market is None:
+        market = _DEFAULT_MARKET
+
+    if semantics is StampSemantics.BAR_DATE:
+        return datetime.combine(day, time(23, 59, 59), tzinfo=market_tz(market))
+
+    opens, closes = session_bounds(market, day)
+    return opens if semantics is StampSemantics.SESSION_OPEN else closes
+
+
+def to_naive_utc(moment: datetime) -> datetime:
+    """统一成 UTC naive —— 与库里 ``published_at`` 的口径一致。
+
+    只有 naive 输入才按「已经是 UTC」原样返回；带时区的输入会真正换算。
+    """
+    if moment.tzinfo is None:
+        return moment
+    return moment.astimezone(UTC).replace(tzinfo=None)
+
+
+def utc_to_market(moment: datetime, market: Market) -> datetime:
+    """UTC naive → 该市场当地带时区时刻，便于展示。"""
+    aware = moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+    return aware.astimezone(market_tz(market))
+
+
+def local_day_of(moment: datetime, market: Market) -> date:
+    """某 UTC 时刻落在该市场的哪一天。"""
+    return utc_to_market(moment, market).date()
+
+
+def next_trading_day(day: date) -> date:
+    """下一个工作日（仅跳过周末，不含节假日历）。
+
+    节假日需要交易所日历，当前数据源不提供；这里只解决「周六日」这个
+    最常见、也最容易造成整周错位的情形。真正的节假日需接入交易所日历。
+    """
+    nxt = day + timedelta(days=1)
+    while nxt.weekday() >= 5:
+        nxt += timedelta(days=1)
+    return nxt
+
+
+__all__ = [
+    "CN_TZ",
+    "HK_TZ",
+    "US_TZ",
+    "Market",
+    "StampSemantics",
+    "bar_timestamp",
+    "local_day_of",
+    "market_of",
+    "market_tz",
+    "next_trading_day",
+    "session_bounds",
+    "to_naive_utc",
+    "utc_to_market",
+]

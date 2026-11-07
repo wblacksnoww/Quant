@@ -213,3 +213,62 @@ class TestBackwardCompat:
         ]
         f = compute_factor(items, symbol=NVDA, as_of=datetime(2026, 11, 4, 23, 59), window="1d")
         assert f.event_count == 1
+
+
+class TestCrossMarketSource:
+    """来源市场 ≠ 影响市场：加密媒体发的美股新闻必须能作用于美股标的。
+
+    实测背景：2026 中期选举的 10 条英文报道全部来自 Cointelegraph，
+    因此 ``market='CRYPTO'``。早期实现把 ``market`` 当成硬过滤
+    （``raw_market == market`` 否则直接 False），结果「Democrats win
+    US House」这些最直接的暴跌驱动在 NVDA 上被全部丢弃 —— 11-04 那天
+    NVDA 跌 3.17%，因子却是 0 条、情绪 0.000。
+
+    ``market`` 描述的是**新闻归属**（哪家媒体、哪个板块），
+    影响是**内容效果**，两者必须分开判断。
+    """
+
+    def _item(self, title: str, market: str, symbols: list[str] | None = None) -> dict:
+        return {
+            "title": title,
+            "sentiment": 0.0,
+            "confidence": 0.8,
+            "policy_risk": 0.0,
+            "published_at": "2026-11-04 09:27:34",
+            "symbols": symbols or [],
+            "market": market,
+        }
+
+    def test_crypto_source_can_drive_us_election_signal(self):
+        items = [
+            self._item(
+                "US midterm elections 2026 as it happened: Democrats take Senate",
+                "CRYPTO",
+            )
+        ]
+        f = compute_factor(items, symbol=NVDA, as_of=datetime(2026, 11, 4, 21, 0), window="1d")
+        assert f.event_count == 1, "加密媒体发的中期选举报道必须影响美股标的"
+        assert f.sentiment < 0, "选举对科技股应为利空"
+
+    def test_crypto_source_does_not_leak_to_cn(self):
+        """跨市场放行后仍要被事件层挡住，不能外溢到 A 股。"""
+        items = [
+            self._item(
+                "US midterm elections 2026 as it happened: Democrats take Senate",
+                "CRYPTO",
+            )
+        ]
+        f = compute_factor(items, symbol=CN, as_of=datetime(2026, 11, 4, 15, 0), window="1d")
+        assert f.event_count == 0
+
+    def test_pure_crypto_news_stays_in_crypto(self):
+        """纯加密新闻不该因为放行跨市场就污染美股。"""
+        items = [self._item("Binance hackers move 81% of stolen Solana tokens", "CRYPTO")]
+        f = compute_factor(items, symbol=NVDA, as_of=datetime(2026, 11, 4, 21, 0), window="1d")
+        assert f.event_count == 0
+
+    def test_same_market_fast_path_unchanged(self):
+        """同市场新闻走快路径，不依赖事件层识别。"""
+        items = [self._item("Some completely unrelated US headline", "US")]
+        f = compute_factor(items, symbol=NVDA, as_of=datetime(2026, 11, 4, 21, 0), window="1d")
+        assert f.event_count == 1

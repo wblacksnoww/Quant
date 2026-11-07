@@ -5,9 +5,10 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
+from ..core.market_calendar import to_naive_utc
 from .impacts import impacts_for, net_bias
 
 _WINDOWS = {
@@ -27,9 +28,12 @@ def parse_window(window: str) -> float:
 
 
 def _naive_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value
-    return value.astimezone(UTC).replace(tzinfo=None)
+    """统一成 UTC naive，与 ``published_at`` 的存储口径一致。
+
+    实现下沉到 :mod:`quant.core.market_calendar`，全系统共用一套换算，
+    避免各处自行 ``+8 小时`` 导致口径漂移。
+    """
+    return to_naive_utc(value)
 
 
 @dataclass
@@ -63,37 +67,42 @@ class NewsFactor:
 def _item_matches(raw: dict[str, Any], symbol: str) -> bool:
     """这条新闻是否"作用于"该标的。
 
-    三层判断，从严到宽：
+    判断分四层，从严到宽，命中任意一层即成立：
 
     1. **显式标的命中**：`symbols` 里直接写了该标的。
-    2. **市场级命中**：条目的 `market` 与标的所属市场一致。
-    3. **定向影响命中**：条目没有定向到别的市场，且事件传导层认为它对该标的
-       有影响（见 :mod:`quant.news.impacts`）。
+    2. **市场归属命中**：条目的 `market` 与标的所属市场一致 —— 这是"同市场
+       新闻优先"的快路径。
+    3. **定向事件命中**：事件传导层（:mod:`quant.news.impacts`）确认这类事件
+       对该标的所属**板块**有方向性影响。
+    4. 其余一律不命中。
 
-    第 3 层取代了原来"`ALL` 命中一切"的做法。旧逻辑下，一条 `symbols=["ALL"]`
-    的中国央行新闻会同时进入 A 股与美股的因子聚合 —— 实测 NVDA 的情绪里
-    混进了"河南新能源汽车下乡""中医药管理局原局长被查"。现在只有当事件
-    传导层确认"这类事件对该标的所属板块有方向性影响"时才命中。
+    **第 2 层不能否决第 3 层**，这是本函数最容易写错的地方。`market` 字段
+    描述的是"这条新闻**属于**哪个板块"，而不是"它**只影响**哪个市场"。
+    实测反例：2026 中期选举的 10 条英文报道全部来自 Cointelegraph（加密
+    媒体），因此 `market='CRYPTO'`。若按"市场不符即拒绝"处理，这些
+    「Democrats win US House」会在 NVDA 上被全部丢弃 —— 而它们恰恰是
+    那轮暴跌最直接的驱动。归属是**来源属性**，影响是**内容效果**，两者
+    必须分开判断。
 
-    注意：`ALL` 仍然**保留**在判断里（`"ALL" in symbols`），但不再直接返回
-    True，而是落到第 3 层做定向校验 —— 否则 A 股标的一辈子看不到
-    美联储、关税这类本该影响它的宏观新闻。
+    旧实现里 `symbols=["ALL"]` 直接返回 True 是另一个极端：一条中国央行
+    新闻会同时进 A 股与美股的因子，实测 NVDA 情绪里混进过"河南新能源汽车
+    下乡""中医药管理局原局长被查"。现在 `ALL` 不再放行，而是落到第 3 层
+    按板块定向校验。
     """
     target = symbol.upper()
     symbols = {str(item).upper() for item in (raw.get("symbols") or [])}
     if target in symbols:
         return True
 
-    market = target.split(":", 1)[0] if ":" in target else ""
+    market = target.split(":", 1)[0] if ":" in symbol else ""
     raw_market = str(raw.get("market") or "").upper()
-    if raw_market:
-        # 条目已明确归属某市场：只对同市场标的生效，不再外溢
-        return raw_market == market
 
-    if "ALL" not in symbols:
-        return False
+    # 快路径：同市场的新闻直接算命中，不必走事件匹配
+    if raw_market and raw_market == market:
+        return True
 
-    # 未定向的宏观条目：交给事件传导层判断对该标的有没有实际影响
+    # 定向校验：跨市场来源（加密媒体、财经综合源）也可能是美股事件源，
+    # 由事件传导层按板块判断到底有没有影响，不因来源归属一票否决。
     text = f"{raw.get('title') or ''} {raw.get('summary') or ''}"
     return bool(impacts_for(text, target))
 
