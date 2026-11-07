@@ -434,8 +434,7 @@ class PaperEngine(BaseEngine):
                                 live_frames[symbol] = fresh.reset_index(drop=True)
                     except Exception as exc:  # noqa: BLE001
                         log.warning("分钟窗口刷新失败（沿用本地累计）: %s", exc)
-                    session.frames = live_frames
-                    session.ctx._frames = live_frames
+                    session.set_frames(live_frames)
 
                 bars: dict[str, Bar] = {}
                 indexes: dict[str, int] = {}
@@ -478,8 +477,7 @@ class PaperEngine(BaseEngine):
                     indexes[symbol] = i
 
                 if bars:
-                    session.frames = live_frames
-                    session.ctx._frames = live_frames
+                    session.set_frames(live_frames)
                     session.step(now, bars, indexes)
                     self.last_prices = {s: b.close for s, b in bars.items()}
                     if self.recorder is not None:
@@ -497,8 +495,7 @@ class PaperEngine(BaseEngine):
                     live_frames[symbol] = self._append_today_row(
                         live_frames[symbol], today, prices.get(symbol)
                     )
-                session.frames = live_frames
-                session.ctx._frames = live_frames  # 会话与上下文共享同一份引用
+                session.set_frames(live_frames)
 
             bars: dict[str, Bar] = {}
             indexes: dict[str, int] = {}
@@ -513,8 +510,7 @@ class PaperEngine(BaseEngine):
                 indexes[symbol] = i
 
             if bars:
-                session.frames = live_frames
-                session.ctx._frames = live_frames
+                session.set_frames(live_frames)
                 session.step(now, bars, indexes)
                 self.last_prices = {s: b.close for s, b in bars.items()}
                 if self.recorder is not None:

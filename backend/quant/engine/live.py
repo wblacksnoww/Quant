@@ -245,8 +245,7 @@ class LiveEngine(BaseEngine):
                 current_day = today
                 for symbol in symbols:
                     live_frames[symbol] = append_today_row(live_frames[symbol], today, prices.get(symbol))
-                session.frames = live_frames
-                session.ctx._frames = live_frames
+                session.set_frames(live_frames)
 
             bars: dict[str, Bar] = {}
             indexes: dict[str, int] = {}
@@ -260,8 +259,7 @@ class LiveEngine(BaseEngine):
                 indexes[symbol] = i
 
             if bars:
-                session.frames = live_frames
-                session.ctx._frames = live_frames
+                session.set_frames(live_frames)
                 session.step(now, bars, indexes)
                 self.last_prices = {s: b.close for s, b in bars.items()}
                 if self.recorder is not None:

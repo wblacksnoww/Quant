@@ -133,6 +133,11 @@ class TradingSession:
             event_calendar=event_calendar,
             bar_interval=bar_interval,
         )
+        # 构造期 StrategyContext 会把 frames 再拷一次，两份 dict 就此分家。
+        # 显式建立共享引用：会话与策略读同一份行情，任一侧原地追加新 bar
+        # 另一侧立刻可见。若各自赋值两份 dict，策略的 history() 会读到旧
+        # 数据（动量轮动 rebalance 停滞、双均线 history(n) 越界返回空）。
+        self.ctx.set_frames(self.frames)
         self.strategy = strategy_cls(self.ctx, strategy_params)
         self.equity_curve: list[dict[str, Any]] = []
         self._last_session_date = None
@@ -141,6 +146,21 @@ class TradingSession:
         self._pending_switch: tuple[type[Strategy], dict[str, Any], bool] | None = None
 
     # ------------------------------------------------------------------ #
+    def set_frames(self, frames: Mapping[str, pd.DataFrame]) -> None:
+        """整体替换行情映射并**原子同步**到策略上下文。
+
+        纸盘/实盘逐 bar 追加数据时统一走这里，不要手写两行赋值::
+
+            session.frames = live_frames
+            session.ctx._frames = live_frames   # 漏掉这行 = 策略读旧行情
+
+        替换后 ``session.frames is session.ctx._frames`` 恒为 True，之后即便
+        调用方只做 ``session.frames[sym] = df`` 原地修改，策略侧也能立即看到。
+        """
+        live = dict(frames)
+        self.frames = live
+        self.ctx.set_frames(live)
+
     def begin(self) -> None:
         self.stats.started_at = datetime.now()
         self.bus.emit_status("running", "行情开始", source=self.strategy.strategy_id)

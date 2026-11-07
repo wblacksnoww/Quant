@@ -187,6 +187,19 @@ class StrategyContext:
             self._current_dt = dt
 
     # -- 行情 -------------------------------------------------------------- #
+    def set_frames(self, frames: Mapping[str, pd.DataFrame]) -> None:
+        """替换行情数据映射（增量实盘逐 bar 追加时调用）。
+
+        这里**不拷贝**：传入的 dict 直接成为 ``_frames``，让
+        :class:`~quant.engine.session.TradingSession` 与策略上下文共享同一份
+        引用，避免「会话更新了行情、策略仍读旧数据」这类隐式分叉。
+
+        刻意**不重置** :meth:`seek` 游标：逐 bar 推进时游标必须延续，否则
+        策略会退回从第 0 根 bar 重新读数。构造期仍由 ``__init__`` 拷贝一次，
+        保持既有语义不变。
+        """
+        self._frames = frames if isinstance(frames, dict) else dict(frames)
+
     def frame(self, symbol: str) -> pd.DataFrame | None:
         return self._frames.get(symbol)
 
