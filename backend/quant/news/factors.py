@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .impacts import impacts_for, net_bias
+
 _WINDOWS = {
     "5m": 5 / 60,
     "15m": 15 / 60,
@@ -59,12 +61,41 @@ class NewsFactor:
 
 
 def _item_matches(raw: dict[str, Any], symbol: str) -> bool:
+    """这条新闻是否"作用于"该标的。
+
+    三层判断，从严到宽：
+
+    1. **显式标的命中**：`symbols` 里直接写了该标的。
+    2. **市场级命中**：条目的 `market` 与标的所属市场一致。
+    3. **定向影响命中**：条目没有定向到别的市场，且事件传导层认为它对该标的
+       有影响（见 :mod:`quant.news.impacts`）。
+
+    第 3 层取代了原来"`ALL` 命中一切"的做法。旧逻辑下，一条 `symbols=["ALL"]`
+    的中国央行新闻会同时进入 A 股与美股的因子聚合 —— 实测 NVDA 的情绪里
+    混进了"河南新能源汽车下乡""中医药管理局原局长被查"。现在只有当事件
+    传导层确认"这类事件对该标的所属板块有方向性影响"时才命中。
+
+    注意：`ALL` 仍然**保留**在判断里（`"ALL" in symbols`），但不再直接返回
+    True，而是落到第 3 层做定向校验 —— 否则 A 股标的一辈子看不到
+    美联储、关税这类本该影响它的宏观新闻。
+    """
     target = symbol.upper()
     symbols = {str(item).upper() for item in (raw.get("symbols") or [])}
-    if target in symbols or "ALL" in symbols:
+    if target in symbols:
         return True
+
     market = target.split(":", 1)[0] if ":" in target else ""
-    return bool(raw.get("market")) and str(raw["market"]).upper() == market
+    raw_market = str(raw.get("market") or "").upper()
+    if raw_market:
+        # 条目已明确归属某市场：只对同市场标的生效，不再外溢
+        return raw_market == market
+
+    if "ALL" not in symbols:
+        return False
+
+    # 未定向的宏观条目：交给事件传导层判断对该标的有没有实际影响
+    text = f"{raw.get('title') or ''} {raw.get('summary') or ''}"
+    return bool(impacts_for(text, target))
 
 
 def _parse_dt(value: Any) -> datetime | None:
@@ -137,7 +168,28 @@ def compute_factor(
         return NewsFactor.neutral(symbol, as_of_naive, window)
 
     total_weight = sum(weight for weight, _ in selected)
-    sentiment = sum(weight * float(raw.get("sentiment") or 0.0) for weight, raw in selected) / total_weight
+
+    # 情绪 = 文本情绪与事件方向的融合。
+    #
+    # 为什么不能直接用文本情绪：大量英文新闻的情绪恰好为 0（词表以中文为主），
+    # 而「Democrats win US House」这类标题反而因为命中 `win` 得到 +0.26 ——
+    # 方向与基本面相反。事件传导层给出的是"对这只标的方向"，与文本极性无关。
+    #
+    # 融合方式：以事件偏置为主、文本情绪为辅。理由是文本情绪只回答
+    # "这条新闻读起来是好是坏"，而事件偏置回答"对我的持仓是好是坏"。
+    # 后者才是策略需要的。没有命中任何事件时退化为纯文本情绪。
+    def _blend(raw: dict[str, Any]) -> tuple[float, float]:
+        text_sent = float(raw.get("sentiment") or 0.0)
+        title = raw.get("title") or ""
+        summary = raw.get("summary") or ""
+        bias, _ = net_bias(f"{title} {summary}", symbol)
+        if bias == 0.0:
+            return text_sent, 0.0
+        # 事件偏置权重 0.7：方向由事件定，文本情绪留 0.3 的修正余量
+        return 0.7 * bias + 0.3 * text_sent, bias
+
+    sentiment = sum(weight * _blend(raw)[0] for weight, raw in selected) / total_weight
+    sentiment = max(-1.0, min(1.0, sentiment))
     policy_risk = max(
         max(0.0, min(1.0, float(raw.get("policy_risk") or 0.0)))
         * max(0.0, min(1.0, float(raw.get("confidence") or 0.0)))
