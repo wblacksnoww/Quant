@@ -19,6 +19,11 @@ struct StrategyParams {
   double position_pct = 0.95, stop_loss = 0.08, take_profit = 0.0;
   double oversold = 30.0, overbought = 70.0, min_momentum = -1.0;
   CompiledSpec spec;
+  // 节流用的 bar 间隔 = rebalance_days * bars_per_day（Python 侧预计算后传入）。
+  // rebalance_days 的单位是「交易日」，直接拿它跟 bar 序号做差，在 1m 下差 1440 倍。
+  // 必须放在结构体末尾：eng.p = {...} 是聚合初始化，中途插 int 字段会让
+  // 第 7 个值 0.95 落进 int 字段并触发 -Wnarrowing 编译错误。
+  int rebalance_bars = 0;
 };
 
 // 内置策略 / 拼装策略共用的下单辅助（镜像 strategy.base 的 _size 与 order_target_percent）
@@ -382,8 +387,11 @@ struct Engine {
   void momentum_on_bars(const std::vector<size_t>& bar_syms, const std::vector<size_t>& bar_idx, ClockNs now) {
     for (size_t s : bar_syms)
       if (cursor_[s] + 1 < static_cast<size_t>(p.lookback) + 1) return;
+    // day_index / last_rebalance_day 存的是 **bar 序号**（名字是历史包袱）。
+    // 参数 rebalance_days 的单位是交易日，必须先乘 bars_per_day 换算成 bar 数，
+    // 否则 1m 加密下 rebalance_days=5 会变成「每 5 分钟调仓」，与字面差 1440 倍。
     int day_index = static_cast<int>(cursor_[bar_syms[0]]);
-    if (last_rebalance_day.has_value() && day_index - *last_rebalance_day < p.rebalance_days) return;
+    if (last_rebalance_day.has_value() && day_index - *last_rebalance_day < p.rebalance_bars) return;
     last_rebalance_day = day_index;
 
     // bar_idx 与 bar_syms 是**并行数组**（位置 k 一一对应），不能拿标的索引 s
@@ -554,6 +562,13 @@ py::dict run_backtest_native(
   eng.p.lookback = geti("lookback", eng.p.lookback);
   eng.p.top_k = geti("top_k", eng.p.top_k);
   eng.p.rebalance_days = geti("rebalance_days", eng.p.rebalance_days);
+  // 时间语义只在 Python 侧维护：bars_per_day 由 market + bar_interval 算好后传入，
+  // C++ 这里只做一次乘法（与 position_scales 的预计算同一模式）。日线恒为 1，
+  // 既有回测基线不受影响；缺省 1 保证直接调用 C++ 时按日线语义安全退化。
+  int bars_per_day = 1;
+  if (params.contains("bars_per_day") && !params["bars_per_day"].is_none())
+    bars_per_day = std::max(1, static_cast<int>(py::cast<double>(params["bars_per_day"])));
+  eng.p.rebalance_bars = std::max(1, eng.p.rebalance_days * bars_per_day);
   eng.p.position_pct = getf("position_pct", eng.p.position_pct);
   eng.p.stop_loss = getf("stop_loss", eng.p.stop_loss);
   eng.p.take_profit = getf("take_profit", eng.p.take_profit);

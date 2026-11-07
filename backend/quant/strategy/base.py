@@ -251,6 +251,18 @@ class StrategyContext:
     def symbols(self) -> list[str]:
         return list(self._frames)
 
+    @property
+    def market(self) -> str:
+        """从规范化标的 id（如 ``CRYPTO:BTC/USDT``）推断市场。
+
+        内部一律使用规范 id，故第一个标的的前缀就是市场；无前缀时按 A 股兜底。
+        供「交易日 → bar 数」换算使用，不必在构造期再传一份 market。
+        """
+        syms = self.symbols()
+        if syms and ":" in syms[0]:
+            return syms[0].split(":", 1)[0].upper()
+        return "CN"
+
     def news_factor_at(
         self,
         symbol: str,

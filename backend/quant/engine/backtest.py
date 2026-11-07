@@ -17,7 +17,12 @@ import pandas as pd
 
 from ..core.clock import SimClock
 from ..core.events import EventBus, EventRecorder, EventType
-from ..core.market_calendar import StampSemantics, bar_timestamp, market_of
+from ..core.market_calendar import (
+    StampSemantics,
+    bar_timestamp,
+    bars_per_session_day,
+    market_of,
+)
 from ..core.markets import Market
 from ..core.portfolio import Account
 from ..core.types import Bar
@@ -489,7 +494,13 @@ class BacktestEngine(BaseEngine):
             cfg.volume_limit_pct,
             cfg.risk if cfg.risk is not None else DEFAULT_RULES,
             cfg.strategy_id,
-            {**cfg.params, **({"spec": spec} if spec is not None else {})},
+            {
+                **cfg.params,
+                **({"spec": spec} if spec is not None else {}),
+                # 交易日 → bar 数的换算只在 Python 侧做（时间语义单一真源），
+                # C++ 引擎只把 rebalance_days 乘上这个数，不复制日历逻辑。
+                "bars_per_day": bars_per_session_day(cfg.market, cfg.bar_interval),
+            },
             [arr["dates"] for arr in arrays],
             [arr["open"] for arr in arrays],
             [arr["high"] for arr in arrays],

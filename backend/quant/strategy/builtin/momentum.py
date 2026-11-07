@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from ...core.market_calendar import bars_per_session_day
 from ...core.types import Bar
 from ..base import ParamSpec, Strategy
 from ..registry import register_strategy
@@ -32,13 +33,17 @@ class MomentumRotationStrategy(Strategy):
     param_specs = (
         ParamSpec("lookback", "int", 20, 5, 250, description="动量回看天数"),
         ParamSpec("top_k", "int", 1, 1, 10, description="持有标的数量"),
-        ParamSpec("rebalance_days", "int", 5, 1, 120, description="再平衡间隔（交易日）"),
+        ParamSpec(
+            "rebalance_days", "int", 5, 1, 120,
+            description="再平衡间隔（交易日，按 bar 周期自动换算）",
+        ),
         ParamSpec("position_pct", "float", 0.95, 0.1, 1.0, 0.05, description="总仓位上限"),
         ParamSpec("min_momentum", "float", -1.0, -1.0, 1.0, 0.01, description="最低动量阈值"),
     )
 
     def __init__(self, ctx, params=None):
         super().__init__(ctx, params)
+        # 存的是 **bar 序号**，不是日历日；名字沿用 day 是历史包袱，勿按字面理解。
         self._last_rebalance_day: int | None = None
 
     def on_bars(self, bars: Mapping[str, Bar]) -> None:
@@ -46,10 +51,16 @@ class MomentumRotationStrategy(Strategy):
         if any(len(self.history(s)) < lookback + 1 for s in bars):
             return
 
-        # 用交易日序号做节流，避免依赖具体日期格式
+        # 节流用 bar 序号，但参数单位是「交易日」，必须按 bar 周期换算。
+        # 日线 1 bar = 1 交易日（恒 1，既有回测基线不动）；1m 加密 1440 根/天，
+        # 不换算的话 rebalance_days=5 会变成「每 5 分钟调仓」，与字面差 1440 倍。
         day_index = len(self.history(next(iter(bars)))) - 1
-        interval = int(self.params["rebalance_days"])
-        if self._last_rebalance_day is not None and day_index - self._last_rebalance_day < interval:
+        per_day = bars_per_session_day(self.ctx.market, self.ctx.bar_interval)
+        interval = max(1, int(self.params["rebalance_days"]) * per_day)
+        if (
+            self._last_rebalance_day is not None
+            and day_index - self._last_rebalance_day < interval
+        ):
             return
         self._last_rebalance_day = day_index
 

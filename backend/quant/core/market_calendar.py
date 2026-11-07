@@ -187,6 +187,45 @@ def next_trading_day(day: date, market: Market | None = None) -> date:
     return nxt
 
 
+# 一个交易日的常规交易分钟数。只用于把「交易日」单位的参数换算成 bar 数；
+# 日线恒为 1，因此既有回测基线不受影响。
+_SESSION_MINUTES: dict[Market, int] = {
+    Market.CN: 240,       # 9:30-11:30 + 13:00-15:00
+    Market.US: 390,       # 9:30-16:00
+    Market.HK: 330,       # 9:30-12:00 + 13:00-16:00
+    Market.CRYPTO: 1440,  # 7×24
+    Market.FUND: 1440,    # 净值日按自然日
+}
+_BAR_MINUTES: dict[str, int] = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60}
+
+
+def bars_per_session_day(market: Market | str | None, bar_interval: str) -> int:
+    """一个交易日折合多少根 bar。
+
+    ``rebalance_days`` / ``lookback`` 这类参数的单位是「交易日」，但引擎
+    节流用的是 **bar 序号**。日线时 1 bar = 1 交易日，恒返回 1（既有回测
+    基线不变）；分钟级必须换算，否则 1m 加密下 ``rebalance_days=5`` 会变成
+    「每 5 分钟调仓」，与字面差 1440 倍。
+
+    时间语义只在这里维护一份：C++ 引擎不复制日历，由 Python 侧算好
+    ``bars_per_day`` 传进去（与 ``position_scales`` 同一模式）。未知周期
+    保守返回 1，避免把间隔放大成永不调仓。
+    """
+    if not bar_interval or bar_interval == "1d":
+        return 1
+    minutes = _BAR_MINUTES.get(bar_interval)
+    if minutes is None:
+        return 1
+    if isinstance(market, Market):
+        m = market
+    else:
+        try:
+            m = Market(str(market).strip().upper()) if market else Market.CN
+        except ValueError:
+            m = Market.CN
+    return max(1, _SESSION_MINUTES.get(m, 240) // minutes)
+
+
 __all__ = [
     "CN_TZ",
     "HK_TZ",
@@ -194,6 +233,7 @@ __all__ = [
     "Market",
     "StampSemantics",
     "bar_timestamp",
+    "bars_per_session_day",
     "local_day_of",
     "market_of",
     "market_tz",

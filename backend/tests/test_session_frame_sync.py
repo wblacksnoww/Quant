@@ -74,7 +74,12 @@ def _append(frame: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def _session(n: int = 20, strategy_id: str = "buy_hold", params: dict | None = None):
+def _session(
+    n: int = 20,
+    strategy_id: str = "buy_hold",
+    params: dict | None = None,
+    bar_interval: str = "1d",
+):
     frame = _frame(n)
     account = Account(INITIAL, name="frame_sync_test")
     bus = EventBus("frame_sync_test")
@@ -88,7 +93,7 @@ def _session(n: int = 20, strategy_id: str = "buy_hold", params: dict | None = N
         clock=SimClock(BASE.date()),
         bus=bus,
         frames={SYMBOL: frame},
-        bar_interval="1m",
+        bar_interval=bar_interval,
     )
     return session, frame
 
@@ -146,6 +151,10 @@ def test_momentum_rotation_advances_when_bars_are_appended_incrementally():
 
     这是本轮实盘「动量轮动恒 0 单」的直接回归：只要帧不同步，
     last_rebalance_day 会钉死在预热窗口的最后一根 bar 上。
+
+    刻意用 ``bar_interval="1d"``：日线下 rebalance_days=1 表示「每根 bar
+    都允许调仓」，把帧同步隔离成唯一变量。若用 1m，rebalance_days=1
+    按新语义是 1440 根 bar，短窗口内本就不该推进，测试会失去效力。
     """
     session, frame = _session(
         20,
@@ -157,6 +166,7 @@ def test_momentum_rotation_advances_when_bars_are_appended_incrementally():
             "position_pct": 0.95,
             "min_momentum": -99.0,
         },
+        bar_interval="1d",
     )
     session.begin()
 
