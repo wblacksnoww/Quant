@@ -82,6 +82,30 @@ class TestDirection:
         assert abs(strong) < 1.0 and abs(weak) < 1.0
         assert abs(strong) > abs(weak), f"出口管制应强于算力扩张，实际 {strong} vs {weak}"
 
+    def test_boe_rate_hike_is_not_fed_event(self):
+        """英国央行加息 ≠ 美联储加息。
+
+        「加息」是通用词，全球央行都会用。实测中英国央行 8-1 投票
+        上调利率被 `fed_hawkish` 命中，以 -0.50 的强度压到 NVDA 上，
+        属于误判。事件规则必须校验**主体**。
+        """
+        text = "英国央行以8-1投票将基准利率上调至4%。英国央行委员曼恩主张加息50个基点。"
+        assert net_bias(text, NVDA)[0] == 0.0
+
+    def test_ecb_rate_hike_is_not_fed_event(self):
+        text = "欧洲央行管委Zigman称12月加息可能性相当大"
+        assert net_bias(text, NVDA)[0] == 0.0
+
+    def test_fed_hike_still_detected_with_subject(self):
+        """加了主体校验后，真正的美联储消息不能被误杀。"""
+        assert net_bias("美联储哈马克：政策将需要转向限制性立场", NVDA)[0] < 0
+        assert net_bias("Fed's Powell signals another rate hike", NVDA)[0] < 0
+
+    def test_backlash_flips_expansion_event(self):
+        """「反对声浪之下…改变数据中心项目推进方式」也应判为受阻。"""
+        bias, _ = net_bias("反对声浪之下 OpenAI将改变数据中心项目推进方式", NVDA)
+        assert bias < 0, "反对声浪表明扩张受阻，不应判利好"
+
 
 class TestScope:
     def test_us_macro_does_not_hit_cn_stock(self):

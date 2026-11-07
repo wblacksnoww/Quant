@@ -104,6 +104,10 @@ class EventRule:
     impacts: tuple[Impact, ...]
     # 与其它规则同时命中时的优先级，数值大者先（避免"选举"被"政策"抢走）
     priority: int = 50
+    # 事件**主体**校验：非空时，文本必须同时命中其中之一才成立。
+    # 用于区分"谁在加息"这类通用词事件 —— `加息` 谁都能说，
+    # 但只有美联储加息才会传导到美股，英国央行/欧洲央行加息不应算。
+    requires: tuple[str, ...] = ()
 
 
 # 关键词一律小写；`*` 结尾表示前缀匹配（见 _hit）。
@@ -175,6 +179,17 @@ EVENT_RULES: tuple[EventRule, ...] = (
             "higher for longer",
         ),
         priority=80,
+        # 「加息」是通用词，英国央行/欧洲央行也在加息，但只有美联储
+        # 的货币政策才直接定价美股贴现率。要求文本出现美联储主体。
+        requires=(
+            "fed",
+            "fomc",
+            "powell",
+            "美联储",
+            "联邦储备",
+            "联储主席",
+            "federal reserve",
+        ),
         impacts=(
             Impact(("GROWTH", "TECH"), -1, 0.50, "利率上行压制高估值成长股", ("US",)),
             Impact(("BONDS",), -1, 0.45, "加息预期推升收益率，债券承压", ("US",)),
@@ -192,6 +207,15 @@ EVENT_RULES: tuple[EventRule, ...] = (
             "宽松",
         ),
         priority=80,
+        requires=(
+            "fed",
+            "fomc",
+            "powell",
+            "美联储",
+            "联邦储备",
+            "联储主席",
+            "federal reserve",
+        ),
         impacts=(
             Impact(("GROWTH", "TECH"), 1, 0.50, "利率下行利好高估值成长股", ("US",)),
             Impact(("BONDS",), 1, 0.45, "降息预期压低收益率，债券受益", ("US",)),
@@ -276,6 +300,16 @@ _CONTRACTION_TERMS = (
     "cancel*",
     "scrap*",
     "overrun",
+    # 「反对声浪之下 OpenAI 将改变数据中心项目推进方式」：没有出现
+    # 延误/削减，但"反对声浪"+"改变推进"表明扩张受阻，也应翻转。
+    "反对",
+    "叫停",
+    "审查",
+    "backlash",
+    "pushback",
+    "opposition",
+    "rethink*",
+    "scale* back",
 )
 
 
@@ -306,6 +340,14 @@ class ResolvedImpact:
     event: str
 
 
+def _rule_hits(low: str, rule: EventRule) -> bool:
+    """规则是否成立：命中 terms，且（若指定）命中主体 requires。"""
+    if not any(_hit(low, t) for t in rule.terms):
+        return False
+    # 主体校验：`加息` 谁都能说，只有美联储的货币政策才定价美股。
+    return not rule.requires or any(_hit(low, t) for t in rule.requires)
+
+
 def match_events(text: str) -> list[EventRule]:
     """返回命中的事件规则，按优先级从高到低排序。
 
@@ -314,7 +356,7 @@ def match_events(text: str) -> list[EventRule]:
     导致同一件事被重复计权。
     """
     low = (text or "").lower()
-    hits = [rule for rule in EVENT_RULES if any(_hit(low, t) for t in rule.terms)]
+    hits = [rule for rule in EVENT_RULES if _rule_hits(low, rule)]
     hits.sort(key=lambda r: -r.priority)
     return hits
 
