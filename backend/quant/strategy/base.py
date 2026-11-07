@@ -48,6 +48,14 @@ log = logging.getLogger(__name__)
 # 没有显式声明 short_note 的策略用这句兜底：它是框架的真实行为，不是免责声明
 DEFAULT_SHORT_NOTE = "做空时买卖信号整体反向执行（框架统一翻转）：策略的买入信号变成开空、卖出信号变成平空。"
 
+# order_target_percent 的「噪音门槛」：目标市值与当前市值差不到这个金额就跳过，
+# 免得为了几块钱的差额反复下单、白付手续费。
+#
+# 必须是一个与标的价格无关的绝对金额。曾经写成 price * 100（= 100 个标的），
+# 结果高价标的上门槛会超过账户总资产：BTC 76000 时门槛 760 万，
+# 10 万本金每次调仓都被跳过，动量轮动恒零成交。
+REBALANCE_MIN_AMOUNT = 100.0
+
 
 # --------------------------------------------------------------------------- #
 # 参数描述
@@ -538,7 +546,16 @@ class Strategy(ABC):
         target_value = self.equity * target
         pos = self.ctx.position(symbol)
         diff_value = target_value - pos.market_value
-        if abs(diff_value) < price * 100:
+        # 噪音门槛是**金额**，不能写成 price * 100。
+        #
+        # 原写法「abs(diff) < price * 100」把阈值绑到了「100 个标的」上：标的越贵，
+        # 门槛越高，而且涨得比仓位目标还快。BTC 单价 76000 时门槛是 760 万，
+        # 而 10 万本金的目标持仓才 9.5 万 —— 每一次调仓都被这个门槛吞掉，
+        # 动量轮动因此恒零成交。茅台 1600 同理（门槛 16 万）。
+        #
+        # 门槛的本来意图只是「别为几块钱的差额反复下单、白付手续费」，
+        # 所以它应该是一个与价格无关的绝对金额下限。
+        if abs(diff_value) < REBALANCE_MIN_AMOUNT:
             return None
         if diff_value > 0:
             return self.buy(symbol, amount=diff_value, tag=tag)

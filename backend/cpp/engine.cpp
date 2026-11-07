@@ -22,6 +22,13 @@ struct StrategyParams {
 };
 
 // 内置策略 / 拼装策略共用的下单辅助（镜像 strategy.base 的 _size 与 order_target_percent）
+
+// order_target_percent 的噪音门槛：目标市值与当前市值差不到这个金额就跳过。
+// 必须与标的价格无关 —— 曾写成 price * 100（=100 个标的），高价标的上门槛会
+// 超过账户总资产（BTC 76000 → 760 万），10 万本金每次调仓都被跳过，
+// 动量轮动因此恒零成交。数值须与 Python 的 REBALANCE_MIN_AMOUNT 保持一致。
+constexpr double kRebalanceMinAmount = 100.0;
+
 // 引擎日志条目。C++ 侧只产出少量关键事件（事件窗口减仓、风控拒单），
 // 格式与 Python 侧 {ts, level, message} 对齐，回测结果里可直接合并展示。
 struct LogEntry {
@@ -219,7 +226,7 @@ struct Engine {
       if (it != acct.positions.end() && it->second.is_short())
         short_abs = std::abs(it->second.market_value());
       double diff = target_value - short_abs;
-      if (std::abs(diff) < price * 100) return;
+      if (std::abs(diff) < kRebalanceMinAmount) return;
       if (diff > 0) {
         double qty = round_lot(diff / price, sym);
         if (qty > 0) submit_order(sym, false, qty, false, 0.0, tag, now);
@@ -234,7 +241,7 @@ struct Engine {
     auto it = acct.positions.find(symbols[sym]);
     double mv = it != acct.positions.end() ? it->second.market_value() : 0.0;
     double diff = target_value - mv;
-    if (std::abs(diff) < price * 100) return;  // 与 Python 相同的最小金额门槛
+    if (std::abs(diff) < kRebalanceMinAmount) return;  // 与 Python REBALANCE_MIN_AMOUNT 一致
     if (diff > 0) {
       double qty = round_lot(diff / price, sym);
       if (qty > 0) submit_order(sym, true, qty, false, 0.0, tag, now);
@@ -279,11 +286,14 @@ struct Engine {
 
   // 内置策略逻辑（严格对应 Python on_bar/on_bars）
   void run_builtin(const std::vector<size_t>& bar_syms, const std::vector<size_t>& bar_idx, ClockNs now) {
+    // bar_syms 与 bar_idx 是**并行数组**：位置 k 上是「标的 s 在本时刻的 bar 序号」。
+    // 必须按位置 k 取 bar_idx[k]，不能写 bar_idx[s] —— s 是标的索引，两者只在
+    // s == k 时碰巧相等。单标的回测 s 恒为 0，错误被完全掩盖；一旦跑多标的，
+    // 第二个标的会读到第一个标的的 bar 位置，指标与撮合全错位。
     if (kind == StrategyKind::DualMa) {
-      // on_bars 默认逐标的调 on_bar（symbols 顺序）
-      for (size_t s : bar_syms) dual_ma_on_bar(s, bar_idx[s], now);
+      for (size_t k = 0; k < bar_syms.size(); ++k) dual_ma_on_bar(bar_syms[k], bar_idx[k], now);
     } else if (kind == StrategyKind::RsiReversion) {
-      for (size_t s : bar_syms) rsi_on_bar(s, bar_idx[s], now);
+      for (size_t k = 0; k < bar_syms.size(); ++k) rsi_on_bar(bar_syms[k], bar_idx[k], now);
     } else if (kind == StrategyKind::BuyHold) {
       buy_hold_on_bars(bar_syms, bar_idx, now);
     } else if (kind == StrategyKind::MomentumRotation) {
@@ -376,9 +386,15 @@ struct Engine {
     if (last_rebalance_day.has_value() && day_index - *last_rebalance_day < p.rebalance_days) return;
     last_rebalance_day = day_index;
 
+    // bar_idx 与 bar_syms 是**并行数组**（位置 k 一一对应），不能拿标的索引 s
+    // 去索引 bar_idx —— 那只在 s == k 时碰巧正确。单标的下 s 恒为 0 时无事，
+    // 但混合标的（如 600519 + 000001）会让第二个标的取到别人的 bar 位置，
+    // 动量算错甚至越界。这曾导致轮动策略在单标的回测里恒零成交。
     std::vector<std::pair<size_t, double>> scores;
-    for (size_t s : bar_syms) {
-      size_t i = bar_idx[s];
+    for (size_t k = 0; k < bar_syms.size(); ++k) {
+      size_t s = bar_syms[k];
+      size_t i = bar_idx[k];
+      if (i < static_cast<size_t>(p.lookback)) continue;
       double momentum = cols[s].close[i] / cols[s].close[i - p.lookback] - 1.0;
       scores.emplace_back(s, momentum);
     }
