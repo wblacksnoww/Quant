@@ -129,6 +129,7 @@ class StrategyContext:
         risk: Any = None,
         news: Any = None,
         direction: str = "long",
+        event_calendar: Any = None,
     ) -> None:
         self.account = account
         self.broker = broker
@@ -136,6 +137,9 @@ class StrategyContext:
         self.bus = bus
         self.strategy_name = strategy_name
         self.risk = risk
+        # 事件日历（可选）：非空时策略可在已知风险窗口（选举、FOMC）内
+        # 缩放目标仓位。类型为 quant.strategy.event_calendar.EventCalendar。
+        self.event_calendar = event_calendar
         self._frames: dict[str, pd.DataFrame] = dict(frames)
         self._index: dict[str, int] = {}
         self._current_dt: datetime | None = None

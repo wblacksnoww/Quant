@@ -52,6 +52,7 @@ from .custom_graph import (
     graph_lookback,
     parse_graph_spec,
 )
+from .event_calendar import EventCalendar
 
 # 指标白名单唯一来源：v1 条件与 v2 蓝图共用（参数边界随之同源）
 from .indicators import (
@@ -427,6 +428,8 @@ class CustomRuleStrategy(Strategy):
         self._native_cache: dict[str, Any] = {}  # symbol → numpy 列缓存（避免每 bar 重建）
         # 盘中守卫：同一根 bar 上止损/止盈各只触发一次，跨日自动重置
         self._intraday = IntradayGuard()
+        # 事件日历：非空时按窗口缩放目标仓位（见 event_calendar 模块）
+        self._events: EventCalendar = getattr(ctx, "event_calendar", None) or EventCalendar()
         if self._is_graph:
             self._min_rows = graph_lookback(self.spec)
             self.log(
@@ -564,10 +567,26 @@ class CustomRuleStrategy(Strategy):
 
         if pos.is_flat:
             if entry_signal:
-                self.buy(bar.symbol, percent=self.spec.position_pct, tag="entry")
+                self.buy(bar.symbol, percent=self._target_percent(bar), tag="entry")
         elif pos.available > 0:
             if exit_signal:
                 self.close(bar.symbol, tag="exit")
+
+    def _target_percent(self, bar: Bar) -> float:
+        """入场目标仓位，已按事件日历缩放。
+
+        事件日历管「事前」：选举、FOMC 这类日期提前一年就公开，
+        没必要等暴跌发生后才被动止损。缩放是乘数，不改变策略的
+        入场/离场判断，只改变下单规模。
+        """
+        base = float(self.spec.position_pct)
+        if not self._events:
+            return base
+        market = market_of(bar.symbol)
+        decision = self._events.scale_at(bar.dt, market)
+        if decision.reduced:
+            self.log(f"{bar.symbol} {decision.describe()}")
+        return base * decision.scale
 
 
 __all__ = [

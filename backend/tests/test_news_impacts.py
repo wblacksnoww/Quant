@@ -53,9 +53,7 @@ class TestDirection:
 
         这是本层存在的理由 —— 旧实现下这条新闻给 NVDA 贡献 +0.26。
         """
-        bias, reasons = net_bias(
-            "Democrats win US House to secure control of Congress in midterms", NVDA
-        )
+        bias, reasons = net_bias("Democrats win US House to secure control of Congress in midterms", NVDA)
         assert bias < 0, f"选举对科技股应为利空，实际 {bias:+.2f}（理由 {reasons}）"
 
     def test_hawkish_fed_is_bearish_for_growth(self):

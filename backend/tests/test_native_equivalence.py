@@ -7,7 +7,9 @@ from datetime import date
 import pytest
 
 from quant import core_native
+from quant.core.market_calendar import Market
 from quant.engine import BacktestEngine, EngineConfig
+from quant.strategy.event_calendar import EventCalendar
 
 
 def _config(strategy: str, run_id: str, **params) -> EngineConfig:
@@ -241,9 +243,7 @@ class TestIntradayStopLoss:
     @pytest.mark.skipif(not core_native.HAS_NATIVE, reason="需要 C++ 核心")
     def test_stop_loss_tags_present_in_native_path(self, context):
         """C++ 路径的止损必须真的产生 stop_loss 成交，而不是靠信号离场。"""
-        result = _run(
-            context, "custom_rule", "stop_native", native=True, spec=self._spec(0.02)
-        )
+        result = _run(context, "custom_rule", "stop_native", native=True, spec=self._spec(0.02))
         assert result.status == "finished", result.error
         tags = {t.get("tag") for t in result.trades}
         assert "stop_loss" in tags, f"低止损未触发，实际 tag={tags}"
@@ -267,3 +267,78 @@ class TestIntradayStopLoss:
         result = _run(context, "custom_rule", "stop_off", native=True, spec=self._spec(0.0))
         assert result.status == "finished", result.error
         assert not any(t.get("tag") == "stop_loss" for t in result.trades)
+
+
+@pytest.mark.skipif(not core_native.HAS_NATIVE, reason="需要 C++ 核心")
+class TestEventScalingNative:
+    """事件窗口减仓必须真的作用到 C++ 路径上。
+
+    背景：回测走 C++ `engine.cpp`，Python 的 `on_bars` 只在纸盘/实盘生效。
+    事件减仓最初只做在 Python 一侧，回测完全不受影响 —— 回测与实盘由此
+    产生分叉：纸盘里减了仓，回测数字却还是满仓的结果。
+
+    修法是把缩放因子逐 bar 预计算成数组交给 C++ 查表（不在 C++ 里重算
+    窗口，避免第二套时间口径）。这里守住"传进去必须生效"。
+    """
+
+    def _spec(self) -> dict:
+        sma3 = {"kind": "indicator", "name": "sma", "params": {"period": 3}}
+        sma8 = {"kind": "indicator", "name": "sma", "params": {"period": 8}}
+        return {
+            "version": 1,
+            "entry": [{"type": "cross_above", "left": sma3, "right": sma8}],
+            "exit": [{"type": "cross_below", "left": sma3, "right": sma8}],
+            "position_pct": 0.9,
+            "stop_loss": 0.0,
+            "take_profit": 0.0,
+        }
+
+    def _run_with(self, context, run_id: str, events):
+        config = _config("custom_rule", run_id, spec=self._spec())
+        engine = BacktestEngine(config, context.data)
+        engine.events = events
+        return engine.run()
+
+    def _full_window(self, context):
+        """覆盖整个回测区间的窗口：scale=0.5，任何一天都在窗口内。"""
+        from quant.strategy.event_calendar import window
+
+        return EventCalendar(
+            windows=(window("全程", "2023-01-01", "2024-12-31", scale=0.5, market=Market.CN),)
+        )
+
+    def test_scaling_halves_initial_position(self, context):
+        """scale=0.5 时首笔建仓金额应约为不缩放时的一半。"""
+        base = self._run_with(context, "scale_none", None)
+        scaled = self._run_with(context, "scale_half", self._full_window(context))
+        assert base.status == scaled.status == "finished", base.error or scaled.error
+
+        def first_buy(result) -> float:
+            for t in result.trades:
+                if t["side"] == "buy":
+                    return float(t["quantity"]) * float(t["price"])
+            return 0.0
+
+        amount_base, amount_scaled = first_buy(base), first_buy(scaled)
+        assert amount_base > 0, "基线策略应有建仓"
+        ratio = amount_scaled / amount_base
+        assert 0.44 < ratio < 0.56, f"缩放未生效：基线 {amount_base:.0f} → 缩放后 {amount_scaled:.0f}"
+
+    def test_no_calendar_is_bit_identical(self, context):
+        """没有事件日历时，新参数不得改变任何成交（防回归）。"""
+        a = self._run_with(context, "scale_off_a", None)
+        b = _run(context, "custom_rule", "scale_off_b", native=True, spec=self._spec())
+        assert [(t["dt"], t["side"], t["quantity"]) for t in a.trades] == [
+            (t["dt"], t["side"], t["quantity"]) for t in b.trades
+        ]
+
+    def test_scale_one_changes_nothing(self, context):
+        """scale 恒为 1.0 的日历等价于没有日历。"""
+        from quant.strategy.event_calendar import window
+
+        neutral = EventCalendar(
+            windows=(window("无效", "2023-01-01", "2024-12-31", scale=1.0, market=Market.CN),)
+        )
+        base = self._run_with(context, "scale_neutral_a", None)
+        same = self._run_with(context, "scale_neutral_b", neutral)
+        assert [t["quantity"] for t in base.trades] == [t["quantity"] for t in same.trades]

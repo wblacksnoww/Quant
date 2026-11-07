@@ -261,9 +261,7 @@ EVENT_RULES: tuple[EventRule, ...] = (
         name="crypto_market",
         terms=("bitcoin", "比特币", "btc", "ethereum", "以太坊", "crypto"),
         priority=40,
-        impacts=(
-            Impact(("CRYPTO",), 1, 0.20, "加密市场整体情绪", ("CRYPTO",)),
-        ),
+        impacts=(Impact(("CRYPTO",), 1, 0.20, "加密市场整体情绪", ("CRYPTO",)),),
     ),
 )
 

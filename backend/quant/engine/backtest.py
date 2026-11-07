@@ -138,12 +138,16 @@ class BacktestEngine(BaseEngine):
         news: Any = None,
         frames: dict[str, pd.DataFrame] | None = None,
         stamp_semantics: StampSemantics = StampSemantics.SESSION_CLOSE,
+        events: Any = None,
     ) -> None:
         super().__init__(config)
         self.data = data
         self.recorder = recorder
         self.news = news
         self._stamp_semantics = stamp_semantics
+        # 事件日历（可选）：已知风险窗口内缩放目标仓位，
+        # 类型为 quant.strategy.event_calendar.EventCalendar。
+        self.events = events
         self.bus = bus or EventBus(f"backtest:{config.run_id}")
         self.engine_bus = self.bus
         self._recorder_events = EventRecorder(self.bus, limit=2000)
@@ -500,6 +504,11 @@ class BacktestEngine(BaseEngine):
             int(cfg.max_order_age_days),
             cfg.direction,
             data_start_ns,
+            # 事件窗口缩放：逐标的、与各自 dates 等长；无事件日历则传空
+            [
+                s if (s := self._position_scales(sym, frames[sym])) is not None else np.empty(0)
+                for sym in symbols
+            ],
         )
 
         result.status = raw_result.get("status", "finished")
@@ -579,10 +588,29 @@ class BacktestEngine(BaseEngine):
         不会白丢一天。
         """
         market = market_of(symbol)
-        return [
-            bar_timestamp(row.to_pydatetime(), market, semantics=self._stamp_semantics)
-            for row in stamps
+        return [bar_timestamp(row.to_pydatetime(), market, semantics=self._stamp_semantics) for row in stamps]
+
+    def _position_scales(self, symbol: str, frame: pd.DataFrame) -> np.ndarray | None:
+        """按 bar 计算事件窗口的仓位缩放因子（无事件日历时返回 None）。
+
+        与 :meth:`_news_moments` 共用同一套时刻语义 —— 这是刻意的：新闻可见性
+        与事件窗口判定若用不同口径，会出现「新闻还没触发减仓，减仓窗口却已经
+        打开/关闭」的错位。
+
+        C++ 路径靠这张表做 O(1) 查表，Python 路径（纸盘/实盘）走
+        :meth:`EventCalendar.scale_at`，两边取同一个决策函数，避免回测与实盘漂移。
+        """
+        if not self.events or not len(frame):
+            return None
+        market = market_of(symbol)
+        values = [
+            self.events.scale_at(
+                bar_timestamp(pd.Timestamp(ts).to_pydatetime(), market, semantics=self._stamp_semantics),
+                market,
+            ).scale
+            for ts in frame["date"]
         ]
+        return np.asarray(values, dtype="float64")
 
     def _news_extras(
         self,
@@ -605,9 +633,7 @@ class BacktestEngine(BaseEngine):
         for field in news_fields:
             _, window = NEWS_FIELDS[field]
             if window not in by_window:
-                by_window[window] = [
-                    self.news.factor(symbol, as_of=at, window=window) for at in moments
-                ]
+                by_window[window] = [self.news.factor(symbol, as_of=at, window=window) for at in moments]
         extra: dict[str, np.ndarray] = {}
         for field in news_fields:
             metric, window = NEWS_FIELDS[field]
@@ -757,6 +783,7 @@ class BacktestEngine(BaseEngine):
             recorder=self.recorder,
             news=self.news,
             direction=cfg.direction,
+            event_calendar=self.events,
         )
 
         # 把订单/成交也转给记录器（若提供）

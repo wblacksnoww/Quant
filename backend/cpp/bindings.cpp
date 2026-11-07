@@ -24,7 +24,8 @@ py::dict run_backtest_native(
     std::vector<py::array_t<double, py::array::c_style | py::array::forcecast>> limit_downs,
     std::vector<std::map<std::string, py::array_t<double, py::array::c_style | py::array::forcecast>>> extras,
     py::function progress, int max_order_age_days, std::string direction,
-    int64_t data_start_ns);
+    int64_t data_start_ns,
+    std::vector<py::array_t<double, py::array::c_style | py::array::forcecast>> position_scales);
 
 namespace {
 
@@ -86,7 +87,10 @@ PYBIND11_MODULE(_core, m) {
         py::arg("limit_downs"), py::arg("extras"), py::arg("progress"),
         py::arg("max_order_age_days") = 30, py::arg("direction") = "long",
         // 数据起始时刻（早于 start_ns 表示这段只用于指标预热）
-        py::arg("data_start_ns") = 0);
+        py::arg("data_start_ns") = 0,
+        // 事件窗口仓位缩放：逐标的、与各自 dates 等长的 float64 数组。
+        // 由 Python 侧按 market_calendar 预计算，C++ 只查表不做日期运算。
+        py::arg("position_scales") = std::vector<py::array_t<double>>{});
 
   // ---- tick 级回测 ---------------------------------------------------- //
   // 整段下沉：Python 只交数据、收结果，不参与逐 tick 循环。

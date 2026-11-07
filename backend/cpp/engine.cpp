@@ -44,6 +44,18 @@ struct Engine {
   std::optional<int> last_rebalance_day;
   // 拼装策略状态（每标的）
   std::vector<std::optional<SpecState>> spec_states;
+  // 事件窗口仓位缩放（每标的，与 cols[s] 等长）。空表示该标的不缩放。
+  std::vector<std::vector<double>> scales;
+
+  // 取某标的在 bar i 的目标仓位缩放因子。
+  // 缺数组 / 缺该根 bar → 1.0（不缩放），与 Python prompt 的默认分支一致。
+  double scale_at(size_t sym, size_t i) const {
+    if (sym >= scales.size() || i >= scales[sym].size()) return 1.0;
+    const double v = scales[sym][i];
+    // NaN 参与乘法会把仓位毁成 0，务必挡掉
+    if (!(v >= 0.0)) return 1.0;
+    return std::min(v, 1.0);
+  }
 
   Engine(const std::vector<std::string>& syms, double cash, const CostModel& cost, double vol_pct,
          StrategyKind k, int max_order_age_days = 30)
@@ -419,7 +431,8 @@ struct Engine {
         }
       }
       if (flat) {
-        if (entry) buy_percent(s, p.spec.position_pct, "entry", now);
+        // 事件窗口内减仓：乘数作用在目标仓位上（与 Python _target_percent 对齐）
+        if (entry) buy_percent(s, p.spec.position_pct * scale_at(s, i), "entry", now);
       } else if (direction_short || available > 0) {
         if (exit) close_pos(s, "exit", now);
       }
@@ -453,7 +466,8 @@ py::dict run_backtest_native(
     std::vector<py::array_t<double, py::array::c_style | py::array::forcecast>> limit_downs,
     std::vector<std::map<std::string, py::array_t<double, py::array::c_style | py::array::forcecast>>> extras,
     py::function progress, int max_order_age_days, std::string direction,
-    int64_t data_start_ns = 0) {
+    int64_t data_start_ns,
+    std::vector<py::array_t<double, py::array::c_style | py::array::forcecast>> position_scales) {
   StrategyKind kind = strategy_kind(strategy_id);
   CostModel cost = cost_from_dict(cost_dict, stamp_both_sides);
 
@@ -501,6 +515,20 @@ py::dict run_backtest_native(
   if (params.contains("spec") && !params["spec"].is_none())
     eng.p.spec = compile_spec_py(py::cast<py::dict>(params["spec"]));
   eng.spec_states.resize(symbols.size());
+
+  // 事件窗口仓位缩放（逐 bar，由 Python 侧按 market_calendar 预计算）
+  //
+  // 为什么不在 C++ 里算：窗口判定需要「bar 时间戳 → 含收盘时刻的绝对时刻 → 市场时区」，
+  // 这套语义只在 quant/core/market_calendar.py 维护一份。在 C++ 里复制一遍等于
+  // 制造第二个时间口径，两边迟早漂移。这里只做 O(1) 查表。
+  //
+  // 语义与 strategy/custom.py::_target_percent 一致：缩放因子乘在目标仓位上。
+  eng.scales.resize(symbols.size());
+  for (size_t s = 0; s < symbols.size() && s < position_scales.size(); ++s) {
+    const auto& arr = position_scales[s];
+    if (arr.size() == 0) continue;
+    eng.scales[s].assign(arr.data(), arr.data() + arr.size());
+  }
 
   // 数据
   eng.cols.resize(symbols.size());

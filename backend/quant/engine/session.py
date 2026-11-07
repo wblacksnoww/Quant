@@ -107,6 +107,7 @@ class TradingSession:
         auto_end_of_day: bool = True,
         news: Any = None,
         direction: str = "long",
+        event_calendar: Any = None,
     ) -> None:
         self.account = account
         self.broker = broker
@@ -128,6 +129,7 @@ class TradingSession:
             risk=risk,
             news=news,
             direction=direction,
+            event_calendar=event_calendar,
         )
         self.strategy = strategy_cls(self.ctx, strategy_params)
         self.equity_curve: list[dict[str, Any]] = []

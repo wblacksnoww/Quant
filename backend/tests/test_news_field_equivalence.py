@@ -178,11 +178,7 @@ class TestNewsAsOfAndWindow:
             f"{len(out_of_range)} 次 as_of 越出数据可用范围 [{lo}, {hi}]，例 {out_of_range[:3]}"
         )
         # 每根日线 bar 都应换算成该市场当天的收盘时刻，不能仍是 00:00。
-        off_grid = [
-            a
-            for a in news.as_ofs
-            if (a.hour, a.minute) == (0, 0) or a.tzinfo is None
-        ]
+        off_grid = [a for a in news.as_ofs if (a.hour, a.minute) == (0, 0) or a.tzinfo is None]
         assert not off_grid, (
             f"{len(off_grid)} 次 as_of 未换算成收盘时刻或缺少时区，例 {off_grid[:3]}；"
             "00:00 口径会让当天新闻滞后一个交易日，naive 时间无法与 UTC 新闻对齐"
