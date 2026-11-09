@@ -34,7 +34,7 @@ from ..execution.matching import MatchingEngine
 from ..risk.base import RiskManager
 from ..strategy.base import Strategy
 from ..strategy.registry import get_strategy
-from .base import BaseEngine, EngineConfig, EngineResult
+from .base import FASTEST_REFRESH_SECONDS, BaseEngine, EngineConfig, EngineResult, RefreshPacer
 from .live_frames import append_today_row, pull_minute_window, update_today_row, upsert_bucket_row
 from .session import TradingSession, bar_from_frame
 
@@ -61,13 +61,18 @@ class PaperResumeState:
 @dataclass
 class PaperOptions:
     mode: str = "replay"  # live | replay
-    poll_interval: float = 5.0  # live 模式轮询秒数
-    # 分钟级同一根 bar 内的刷新间隔（秒）。与 poll_interval 分开：日线模式把
-    # 轮询调快只会撑大权益曲线，分钟级才需要秒级刷新。
-    refresh_interval: float = 1.0
+    # 日线轮询秒数。日线一根 bar 就一个价，调快只会撑大权益曲线，1s 足够。
+    poll_interval: float = 1.0
+    # 分钟级同一根 bar 内的刷新间隔（秒）。0 表示"尽可能快"——由
+    # FASTEST_REFRESH_SECONDS 限速，行情拉取再受数据源 TTL 约束。
+    refresh_interval: float = 0.0
     replay_days: int = 120  # replay 模式回放最近多少个交易日
     replay_interval: float = 0.35  # replay 模式每根 bar 间隔秒数
     respect_market_hours: bool = True
+    # 价格没变化时是否自适应退避到 backoff_max（秒）。默认开：没有新信息时
+    # 高频重算只是空转；一旦价格变动立即回到最快刷新。
+    adaptive_backoff: bool = True
+    backoff_max: float = 1.0
 
 
 class PaperEngine(BaseEngine):
@@ -256,6 +261,11 @@ class PaperEngine(BaseEngine):
             matching=matching,
             match_on_submit=True,  # 纸盘市价单立即成交
             name=f"paper:{cfg.run_id}",
+            # live 模式开启意图覆盖：刷新是秒级的，同一标的未成交的旧意图必须被
+            # 最新决策替换，否则过时的单会排队到后续 bar 上按旧价格成交。
+            # replay 模式本质是回放历史（bar 级推进，一根 bar 只决策一次），
+            # 保持追加语义，避免误伤"同一根 bar 挂多张限价单"的合法用法。
+            coalesce_pending=self.options.mode != "replay",
         )
         risk = RiskManager.from_config(cfg.risk, bus=self.bus)
         strategy_cls: type[Strategy] = get_strategy(cfg.strategy_id)
@@ -409,11 +419,28 @@ class PaperEngine(BaseEngine):
         live_frames: dict[str, pd.DataFrame] = {s: frames[s].copy() for s in symbols}
         current_day: date | None = None
         minute = self.config.bar_interval != "1d"
-        # 分钟级用更细的刷新间隔：决策要快，成交仍然只在 bar 收线发生
-        interval = max(
-            0.2,
-            float(self.options.refresh_interval) if minute else float(self.options.poll_interval),
+        # 刷新间隔默认"尽可能快"：由 RefreshPacer 按 FASTEST_REFRESH_SECONDS 限速，
+        # 并在价格无变化时自适应退避。日线模式一根 bar 只有一个价，退避后自然
+        # 收敛到 poll_interval 附近，不会出现无意义的空转。
+        configured = (
+            self.options.refresh_interval if minute else self.options.poll_interval
         )
+        pacer = RefreshPacer(
+            base=max(FASTEST_REFRESH_SECONDS, float(configured or 0.0)),
+            backoff_max=float(self.options.backoff_max),
+            enabled=bool(self.options.adaptive_backoff),
+        )
+        # 行情拉取的最快节奏由数据源决定，而不是由决策频率决定：
+        # 决策可以每 50ms 重算指标，但请求仍按本市场能承受的间隔发出去。
+        quote_ttl = self.data.fastest_quote_ttl(self.config.market)
+        prev_prices: dict[str, float] = {}
+
+        def pace(current: dict[str, float]) -> float:
+            """按"本轮价格有没有变"决定下一轮休眠多久，并记住本轮价格。"""
+            nonlocal prev_prices
+            changed = dict(current) != prev_prices
+            prev_prices = dict(current)
+            return pacer.sleep_for(changed)
 
         while not self.cancelled:
             self._wait_if_paused()
@@ -426,7 +453,7 @@ class PaperEngine(BaseEngine):
                 self._sleep(30)
                 continue
 
-            prices = self.data.realtime(symbols)
+            prices = self.data.realtime(symbols, ttl=quote_ttl)
             if not prices:
                 # 数据源不支持实时：退回上一根收盘价并告警（不静默）
                 prices = {s: float(live_frames[s]["close"].iloc[-1]) for s in symbols if len(live_frames[s])}
@@ -473,7 +500,7 @@ class PaperEngine(BaseEngine):
                     if self.recorder is not None:
                         self.recorder.touch()
 
-                self._sleep(interval)
+                self._sleep(pace(prices))
                 continue
 
             # 日线模式（原有逻辑）
@@ -506,7 +533,7 @@ class PaperEngine(BaseEngine):
                 if self.recorder is not None:
                     self.recorder.touch()
 
-            self._sleep(interval)
+            self._sleep(pace(prices))
 
     # ------------------------------------------------------------------ #
     @staticmethod

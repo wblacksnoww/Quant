@@ -49,8 +49,9 @@ class LiveBroker(Broker):
         *,
         cost_model: CostModel | None = None,
         name: str = "live",
+        coalesce_pending: bool = True,
     ) -> None:
-        super().__init__(account, bus, name=name)
+        super().__init__(account, bus, name=name, coalesce_pending=coalesce_pending)
         self.adapter = adapter
         self.cost_model = cost_model or CostModel.for_market("CN")
         self._by_external: dict[str, Order] = {}
@@ -125,6 +126,20 @@ class LiveBroker(Broker):
     # ------------------------------------------------------------------ #
     def submit(self, order: Order) -> Order:
         self._orders[order.id] = order
+
+        # 1) 结构性校验：不合法的单直接拒，不动旧单
+        reason = self._basic_reject(order)
+        if reason:
+            order.reject(reason)
+            self._emit_order(order)
+            return order
+
+        # 2) 意图覆盖：同一标的还没成交的旧单先撤（交易所侧真撤单）
+        #    顺序同样在资金校验之前：旧单占用的冻结资金与在途卖量要释放，
+        #    新单才可能通过校验。撤单失败会保留旧单，宁可多一张也不丢意图。
+        self._coalesce_pending(order)
+
+        # 3) 资金/持仓校验
         reason = self._validate(order)
         if reason:
             order.reject(reason)
@@ -366,10 +381,9 @@ class LiveBroker(Broker):
     # 校验与内部
     # ------------------------------------------------------------------ #
     def _validate(self, order: Order) -> str | None:
-        if order.quantity <= 0:
-            return "委托数量必须大于 0"
-        if order.order_type is OrderType.LIMIT and (not order.limit_price or order.limit_price <= 0):
-            return "限价单必须提供有效限价"
+        reason = self._basic_reject(order)
+        if reason:
+            return reason
         rules = rules_for(order.symbol)
         pos = self.account.get_position(order.symbol)
         full_exit = order.side is Side.SELL and abs(order.quantity - pos.quantity) <= 1e-9

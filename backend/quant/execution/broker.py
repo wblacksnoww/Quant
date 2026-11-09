@@ -32,11 +32,50 @@ log = logging.getLogger(__name__)
 class Broker(ABC):
     """券商/撮合器统一接口。真实券商适配器实现同样的方法即可无缝替换。"""
 
-    def __init__(self, account: Account, bus: EventBus | None = None, *, name: str = "broker") -> None:
+    def __init__(
+        self,
+        account: Account,
+        bus: EventBus | None = None,
+        *,
+        name: str = "broker",
+        coalesce_pending: bool = False,
+    ) -> None:
         self.account = account
         self.bus = bus or EventBus(name)
         self.name = name
         self._orders: dict[str, Order] = {}
+        # 意图覆盖（last-write-wins）：同一标的上"还没成交"的旧单，在提交新单时先撤掉。
+        #
+        # 为什么实时链路必须开这个：刷新是秒级的，策略在两根 bar 之间可能反复改主意。
+        # 若队列只追加不替换，这些"已经过时的意图"会安静地排队，然后在后续 bar 上
+        # 逐个成交 —— 成交的是旧价格、旧方向，甚至先买后卖两笔互相抵消还各付一次
+        # 手续费。真实交易所的 replace/amend 语义就是"同一标的只留最新一张"。
+        #
+        # 回测保持关闭：回测是 bar 级推进，一根 bar 只决策一次，不存在 bar 内反复
+        # 改主意，此时覆盖语义只会误伤"同一根 bar 挂多张限价单"的合法用法。
+        self.coalesce_pending = bool(coalesce_pending)
+        self.coalesced_orders = 0
+
+    # -- 下单前置校验 ------------------------------------------------------ #
+    def _basic_reject(self, order: Order) -> str | None:
+        """与资金/持仓无关的结构性校验：数量、限价、手数。
+
+        拆出来是为了给"意图覆盖"留出正确的执行顺序：结构性校验失败的单不该
+        动到任何旧单；而资金类校验必须在撤旧单**之后**做，否则旧单占着的冻结
+        资金与可卖额度会把新单误判成"资金不足"直接拒掉。
+        """
+        if order.quantity <= 0:
+            return "委托数量必须大于 0"
+        if order.order_type is OrderType.LIMIT and (not order.limit_price or order.limit_price <= 0):
+            return "限价单必须提供有效限价"
+        rules = rules_for(order.symbol)
+        if (
+            rules.lot_size > 1
+            and order.side is Side.BUY
+            and abs(order.quantity - round_down_lot(order.quantity, order.symbol)) > 1e-9
+        ):
+            return f"买入数量须为 {rules.lot_size} 股的整数倍"
+        return None
 
     # -- 生命周期 ---------------------------------------------------------- #
     @abstractmethod
@@ -86,6 +125,36 @@ class Broker(ABC):
                 count += 1
         return count
 
+    def _coalesce_pending(self, incoming: Order) -> int:
+        """撤掉 ``incoming`` 同标的上尚未成交的旧单，返回撤掉的数量。
+
+        只撤"还开着"的单：已成交部分留在账户里，撤回的只是未成交剩余。方向
+        不参与判断 —— 先买后卖同样互相覆盖，因为那代表策略改变了主意，而不是
+        想同时持有两个相反仓位。
+        """
+        if not self.coalesce_pending:
+            return 0
+        stale = [
+            o
+            for o in self._orders.values()
+            if o.is_open and o.symbol == incoming.symbol and o.id != incoming.id
+        ]
+        dropped = 0
+        for old in stale:
+            # 撤单失败（实盘可能被交易所拒绝）时保留旧单，宁可多一张也不要丢意图。
+            if self.cancel(old.id):
+                dropped += 1
+                old.meta["coalesced_by"] = incoming.id
+                log.info(
+                    "意图覆盖：%s 的旧单 %s 被新单 %s 撤销（未成交部分 %.8g）",
+                    old.symbol,
+                    old.id,
+                    incoming.id,
+                    max(0.0, old.quantity - old.filled_quantity),
+                )
+        self.coalesced_orders += dropped
+        return dropped
+
     # -- 事件 -------------------------------------------------------------- #
     def _emit_order(self, order: Order) -> None:
         self.bus.emit_order(order, source=self.name)
@@ -112,8 +181,9 @@ class SimBroker(Broker):
         match_on_submit: bool = False,
         name: str = "sim",
         max_order_age_days: int = 30,
+        coalesce_pending: bool = False,
     ) -> None:
-        super().__init__(account, bus, name=name)
+        super().__init__(account, bus, name=name, coalesce_pending=coalesce_pending)
         self.matching = matching or MatchingEngine()
         self.cost_model = self.matching.cost_model
         self.match_on_submit = match_on_submit
@@ -133,6 +203,19 @@ class SimBroker(Broker):
         self._orders[order.id] = order
         order.strategy = order.strategy or ""
 
+        # 1) 结构性校验：数量/限价不合法就地拒绝，不惊动任何旧单。
+        reason = self._basic_reject(order)
+        if reason:
+            order.reject(reason)
+            self._emit_order(order)
+            log.info("订单被拒 %s %s %s: %s", order.symbol, order.side.value, order.quantity, reason)
+            return order
+
+        # 2) 意图覆盖：同标的未成交旧单先撤。必须排在资金校验之前 —— 旧单占着
+        #    冻结资金与可卖额度，不撤掉的话新单会被"可用资金不足"误拒。
+        self._coalesce_pending(order)
+
+        # 3) 资金/持仓校验（此时额度已反映最新意图）
         reason = self._validate(order)
         if reason:
             order.reject(reason)
@@ -413,17 +496,10 @@ class SimBroker(Broker):
     # 内部工具
     # ------------------------------------------------------------------ #
     def _validate(self, order: Order) -> str | None:
-        if order.quantity <= 0:
-            return "委托数量必须大于 0"
-        if order.order_type is OrderType.LIMIT and (not order.limit_price or order.limit_price <= 0):
-            return "限价单必须提供有效限价"
+        reason = self._basic_reject(order)
+        if reason:
+            return reason
         rules = rules_for(order.symbol)
-        if (
-            rules.lot_size > 1
-            and order.side is Side.BUY
-            and abs(order.quantity - round_down_lot(order.quantity, order.symbol)) > 1e-9
-        ):
-            return f"买入数量须为 {rules.lot_size} 股的整数倍"
         pos = self.account.get_position(order.symbol)
         # 只有「这一单把可卖仓位全卖光」才算完整平仓，才允许零股尾巴。
         # 用 pos.available 而非 pos.quantity：T+1 市场里当日买入的股份不可卖，

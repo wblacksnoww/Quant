@@ -18,6 +18,47 @@ import pandas as pd
 
 from ..metrics.performance import PerformanceReport
 
+# 引擎决策循环的最快间隔（秒）。``refresh_interval=0`` 表示"尽可能快"，
+# 实际按此值限速：再快也拿不到新报价，只会把 CPU 空转掉。
+#
+# 注意这里限的是**决策频率**，不是**行情拉取频率**。行情有各自的限流
+# （见 ``MarketDataService.fastest_quote_ttl``），两者必须分开看：决策可以
+# 每 50ms 重算一次指标，但网络请求仍按数据源能承受的节奏走。把这两件事混成
+# 一个数字，要么被限流封掉，要么刷新名快实慢 —— 拿到的是缓存里的旧价。
+FASTEST_REFRESH_SECONDS = 0.05
+
+
+class RefreshPacer:
+    """刷新节奏控制：默认最快，价格没变时自动退避。
+
+    "最快刷新"不等于"固定 50ms 死转"。行情价格没变化时，重算指标、重跑策略
+    得到的结论必然和上一轮一样，继续以最高频率空转只会占满一个 CPU 核。这里
+    用有界指数退避：连续 N 轮价格不变就放慢，一旦价格变动立刻回到最快。
+
+    退避上限默认 1 秒：即便行情完全停滞，策略也不会因此错过时间驱动的逻辑
+    （超时离场、按时再平衡等）。
+    """
+
+    def __init__(self, *, base: float, backoff_max: float = 1.0, enabled: bool = True) -> None:
+        self.base = max(FASTEST_REFRESH_SECONDS, float(base))
+        self.backoff_max = max(self.base, float(backoff_max))
+        self.enabled = bool(enabled)
+        self._idle = 0
+
+    @property
+    def current(self) -> float:
+        if not self.enabled or self._idle <= 0:
+            return self.base
+        return min(self.backoff_max, self.base * (2 ** min(self._idle, 8)))
+
+    def sleep_for(self, changed: bool) -> float:
+        """记录本轮价格是否有变化，返回下一轮应休眠的秒数。"""
+        if changed:
+            self._idle = 0
+        elif self.enabled:
+            self._idle = min(8, self._idle + 1)
+        return self.current
+
 
 @dataclass
 class EngineConfig:

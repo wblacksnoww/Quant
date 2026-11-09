@@ -34,7 +34,7 @@ from ..execution.live_broker import LiveBroker
 from ..risk.base import RiskManager
 from ..strategy.base import Strategy
 from ..strategy.registry import get_strategy
-from .base import BaseEngine, EngineConfig, EngineResult
+from .base import FASTEST_REFRESH_SECONDS, BaseEngine, EngineConfig, EngineResult, RefreshPacer
 from .live_frames import append_today_row, pull_minute_window, update_today_row, upsert_bucket_row
 from .session import TradingSession, bar_from_frame
 
@@ -43,14 +43,19 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class LiveOptions:
-    poll_interval: float = 5.0
-    # 分钟级同一根 bar 内的刷新间隔（秒）：决策要快，但成交仍只在 bar 收线发生。
-    # 与 poll_interval 分开，是因为日线模式把轮询调快只会白白撑大权益曲线。
-    refresh_interval: float = 1.0
+    # 日线轮询秒数。日线一根 bar 只有一个价，调快只会白占 CPU。
+    poll_interval: float = 1.0
+    # 分钟级同一根 bar 内的刷新间隔（秒）。0 表示"尽可能快"——由
+    # FASTEST_REFRESH_SECONDS 限速，行情拉取再受数据源/适配器限流约束。
+    refresh_interval: float = 0.0
     warmup_days: int = 120  # 启动时加载的历史 bar（指标预热）
     respect_market_hours: bool = True
     reconcile_interval: float = 300.0  # 对账间隔（秒）
     cancel_on_stop: bool = True
+    # 价格没变化时自适应退避（默认开）：没有新信息时高频重算只是空转，
+    # 一旦价格变动立即回到最快刷新。
+    adaptive_backoff: bool = True
+    backoff_max: float = 1.0
 
 
 class LiveEngine(BaseEngine):
@@ -189,6 +194,9 @@ class LiveEngine(BaseEngine):
             self.bus,
             cost_model=cost,
             name=f"live:{cfg.run_id}",
+            # 实盘默认开启意图覆盖：交易所没成交的旧单必须先撤再下新单，
+            # 否则秒级刷新产生的过时意图会在交易所侧累积，按旧价格逐个成交。
+            coalesce_pending=True,
         )
         risk = RiskManager.from_config(cfg.risk, bus=self.bus)
         strategy_cls: type[Strategy] = get_strategy(cfg.strategy_id)
@@ -227,7 +235,7 @@ class LiveEngine(BaseEngine):
             return
 
         current_day = None
-        interval = max(1.0, self.options.poll_interval)
+        interval = max(FASTEST_REFRESH_SECONDS, float(self.options.poll_interval or 0.0))
         market = self.config.market
 
         while not self.cancelled:
@@ -298,11 +306,23 @@ class LiveEngine(BaseEngine):
         ``step``，一根活 bar 会被撮合 ``60 / refresh_interval`` 次，而它的
         high/low 还在随刷新扩张 —— 限价单会在"之后才出现"的价格上成交。
         """
-        interval = max(0.2, float(self.options.refresh_interval))
+        pacer = RefreshPacer(
+            base=max(FASTEST_REFRESH_SECONDS, float(self.options.refresh_interval or 0.0)),
+            backoff_max=float(self.options.backoff_max),
+            enabled=bool(self.options.adaptive_backoff),
+        )
         market = self.config.market
         freq = self.config.bar_interval
         last_bucket: pd.Timestamp | None = None
         last_day: date | None = None
+        prev_prices: dict[str, float] = {}
+
+        def pace(current: dict[str, float]) -> float:
+            """按"本轮价格有没有变"决定下一轮休眠多久，并记住本轮价格。"""
+            nonlocal prev_prices
+            changed = dict(current) != prev_prices
+            prev_prices = dict(current)
+            return pacer.sleep_for(changed)
 
         while not self.cancelled:
             self._wait_if_paused()
@@ -322,7 +342,7 @@ class LiveEngine(BaseEngine):
             prices = self._prices(symbols)
             if not prices:
                 self.bus.emit_log("实时行情不可用，等待下一轮", level="warning", source="live")
-                self._sleep(interval)
+                self._sleep(pacer.base)
                 continue
 
             bucket = pd.Timestamp(now.replace(second=0, microsecond=0, tzinfo=None))
@@ -349,7 +369,7 @@ class LiveEngine(BaseEngine):
                 indexes[symbol] = i
 
             if not bars:
-                self._sleep(interval)
+                self._sleep(pacer.base)
                 continue
 
             session.set_frames(live_frames)
@@ -361,7 +381,7 @@ class LiveEngine(BaseEngine):
             self.last_prices = {s: b.close for s, b in bars.items()}
             if self.recorder is not None:
                 self.recorder.touch()
-            self._sleep(interval)
+            self._sleep(pace(prices))
 
     def _prices(self, symbols: list[str]) -> dict[str, float]:
         try:
@@ -373,7 +393,11 @@ class LiveEngine(BaseEngine):
             prices = {}
         if not prices:
             try:
-                prices = self.data.realtime(symbols)
+                # 与纸盘同一口径：按本市场数据源能承受的最快节奏拉取，
+                # 而不是沿用 3 秒的全局快照缓存（否则刷新跑得再快也是旧价）。
+                prices = self.data.realtime(
+                    symbols, ttl=self.data.fastest_quote_ttl(self.config.market)
+                )
             except Exception as exc:  # noqa: BLE001
                 log.warning("行情源实时价失败: %s", exc)
                 prices = {}

@@ -358,6 +358,21 @@ class DataStore:
 class MarketDataService:
     """数据层门面：引擎与 API 都通过它取数，屏蔽缓存/降级细节。"""
 
+    # 各市场实时行情源能承受的最快拉取间隔（秒）。
+    #
+    # 这不是"性能参数"，而是**数据源的真实上限**：比它更快地请求，要么命中同一份
+    # 缓存（拿到的是旧价，刷新名快实慢），要么被接口限流/封禁。
+    #
+    # * CRYPTO：交易所 REST 限流宽松（Gate 约 10~30 次/秒），0.2s 稳定；
+    # * A 股 / 港股 / 美股：腾讯、新浪、东财都是公开免费接口，1s 已经是它们
+    #   能长期承受的节奏，再快会开始返回空数据。
+    FASTEST_QUOTE_TTL: dict[str, float] = {
+        "CRYPTO": 0.2,
+        "CN": 1.0,
+        "HK": 1.0,
+        "US": 1.0,
+    }
+
     def __init__(
         self,
         store: DataStore,
@@ -495,10 +510,23 @@ class MarketDataService:
                 self._snap_note = ""
             return quotes, self._snap_note
 
-    def realtime(self, symbols: Iterable[str]) -> dict[str, float]:
-        """仅现价（引擎 live 模式用），共享同一份 TTL 快照。"""
-        quotes, _ = self.snapshot(symbols)
+    def realtime(self, symbols: Iterable[str], *, ttl: float | None = None) -> dict[str, float]:
+        """仅现价（引擎 live 模式用），共享同一份 TTL 快照。
+
+        ``ttl`` 显式传入时用它代替默认的 ``quote_ttl``：引擎需要"最快刷新"
+        时传本市场的 :attr:`FASTEST_QUOTE_TTL`，而不是全局的宽松值 ——
+        否则决策循环跑到 50ms，读到的还是 3 秒前缓存下来的价格。
+        """
+        quotes, _ = self.snapshot(symbols, ttl=ttl)
         return {code: quote.price for code, quote in quotes.items() if quote.price > 0}
+
+    def fastest_quote_ttl(self, market: str | None) -> float:
+        """该市场数据源能承受的最快拉取间隔（秒）。
+
+        返回 ``0`` 表示不做缓存（每次真请求），只应在已知数据源很强时使用。
+        """
+        key = (market or "").strip().upper()
+        return float(self.FASTEST_QUOTE_TTL.get(key, 1.0))
 
     def search(self, keyword: str = "", limit: int = 50, *, market: str | None = None) -> list[SymbolInfo]:
         wanted = (market or "").strip().upper()
