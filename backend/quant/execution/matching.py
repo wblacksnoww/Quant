@@ -63,6 +63,7 @@ class MatchingEngine:
         allow_slippage: bool = True,
         is_st_map: dict[str, bool] | None = None,
         impact_coef: float = 0.0,
+        zero_volume_is_suspended: bool = True,
     ) -> None:
         self.cost_model = cost_model or CostModel()
         self.volume_limit_pct = max(0.0, min(1.0, volume_limit_pct))
@@ -70,6 +71,18 @@ class MatchingEngine:
         self.is_st_map = is_st_map or {}
         # 量价冲击系数：price *= (1 + impact_coef * sqrt(成交占比))，0 表示不建模
         self.impact_coef = max(0.0, float(impact_coef))
+        # ``volume == 0`` 的语义在不同链路里完全不同：
+        #
+        # * 回测（尤其 A 股）：当日成交量为 0 就是停牌，不该有任何撮合 —— 默认行为；
+        # * 纸盘/实盘：行情源只推最新价，活 bar 的 volume 是靠快照拼出来的，
+        #   在收线前**本来就拿不到成交量**。此时 volume=0 表示"未知"，而不是
+        #   "停牌"。加密 7×24 更没有停牌概念。
+        #
+        # 早期实现无条件把 volume<=0 判成停牌，导致实时链路里每一张单都被
+        # 拒绝成交、挂着等日终过期 —— 策略看上去永远"不成交"，但日志里
+        # 没有任何拒单原因（订单状态是 expired，不是 rejected）。
+        # 关掉 ``volume_limit_pct`` 也绕不过这条判断，所以必须显式区分语义。
+        self.zero_volume_is_suspended = bool(zero_volume_is_suspended)
 
     # ------------------------------------------------------------------ #
     def rules(self, symbol: str) -> BoardRules:
@@ -106,7 +119,7 @@ class MatchingEngine:
         symbol = bar.symbol
         rules = self.rules(symbol)
 
-        if bar.volume is not None and bar.volume <= 0:
+        if bar.volume is not None and bar.volume <= 0 and self.zero_volume_is_suspended:
             return MatchOutcome(False, reason=BlockReason.SUSPENDED, detail="当日无成交（停牌）")
         if not bar.open or bar.open <= 0:
             return MatchOutcome(False, reason=BlockReason.NO_PRICE, detail="缺少开盘价")

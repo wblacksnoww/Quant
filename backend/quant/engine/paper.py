@@ -243,7 +243,13 @@ class PaperEngine(BaseEngine):
             for symbol, frame in frames.items():
                 account.mark_price(symbol, float(frame["close"].iloc[0]))
 
-        matching = MatchingEngine(cost, volume_limit_pct=0.0)  # 纸盘不做量能约束
+        matching = MatchingEngine(
+            cost,
+            volume_limit_pct=0.0,  # 纸盘不做量能约束
+            # 实时的活 bar 只有最新价，volume 在收线前拿不到，恒为 0。
+            # 那不是"停牌"（加密更没有停牌），必须允许撮合，否则纸盘一笔都成不了交。
+            zero_volume_is_suspended=False,
+        )
         broker = SimBroker(
             account,
             self.bus,
