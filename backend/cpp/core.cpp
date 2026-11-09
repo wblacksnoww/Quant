@@ -826,6 +826,17 @@ std::string RiskManager::pre_trade(const Order& o, Account& acct, ClockNs now_ns
       }
     } else if (rule.id == "max_order_value_pct") {
       if (equity > 0 && px > 0) {
+        // 减仓单豁免（镜像 Python risk/base.py::_reduces_exposure）。
+        // 这条规则防的是「开仓梭哈」，不是「任何一笔委托的名义金额」。
+        // 做空浮亏时空头名义市值会超过权益，平仓单金额随之超限 →
+        // 平仓被拒 → 仓位锁死无法止损（实测 SPY 做空被拒 84 次）。
+        auto pit = acct.positions.find(o.symbol);
+        if (pit != acct.positions.end() && !pit->second.flat()) {
+          double before = std::abs(pit->second.quantity);
+          double signed_qty = o.buy ? o.quantity : -o.quantity;
+          double after = std::abs(pit->second.quantity + signed_qty);
+          if (after < before - 1e-12) continue;
+        }
         double value = px * o.quantity;
         if (value / equity > rule.p_limit + 1e-9) {
           std::snprintf(buf, sizeof(buf), "[风控:%s] 单笔金额 %.0f 元占权益 %.1f%%，超过 %.1f%%",

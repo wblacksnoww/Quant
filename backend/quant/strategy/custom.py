@@ -565,7 +565,7 @@ class CustomRuleStrategy(Strategy):
         # 实测 2026-11-05 NVDA 单日 −9.26% 中，开盘缺口只占 −2.03%，
         # 其余 −7.38% 发生在盘中 —— 收盘才反应等于已经跌完。
         # 改为用 bar 的 low/high 判断盘中是否穿越条件价，触发即离场。
-        if not pos.is_flat and pos.available > 0 and pos.avg_cost > 0:
+        if not pos.is_flat and pos.closable > 0 and pos.avg_cost > 0:
             guard_result = self._intraday.evaluate(
                 bar,
                 stop_loss=self._condition_price(pos.avg_cost, self.spec.stop_loss, below=True),
@@ -582,7 +582,7 @@ class CustomRuleStrategy(Strategy):
         if pos.is_flat:
             if entry_signal:
                 self.buy(bar.symbol, percent=self._target_percent(bar), tag="entry")
-        elif pos.available > 0:
+        elif pos.closable > 0:
             if exit_signal:
                 self.close(bar.symbol, tag="exit")
 

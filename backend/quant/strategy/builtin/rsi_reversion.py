@@ -44,7 +44,7 @@ class RsiReversionStrategy(Strategy):
         if self.has_open_order(bar.symbol):
             return
 
-        if not pos.is_flat and pos.available > 0:
+        if not pos.is_flat and pos.closable > 0:
             cost = pos.avg_cost
             if cost > 0 and self.params["stop_loss"] > 0:
                 if bar.close / cost - 1.0 <= -float(self.params["stop_loss"]):

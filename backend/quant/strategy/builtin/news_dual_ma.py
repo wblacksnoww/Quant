@@ -230,7 +230,7 @@ class NewsDualMaStrategy(Strategy):
 
         # --- 持仓管理：多条退出规则 → 一个动作 ---------------------------- #
         decisions: list[ExitDecision] = []
-        if not pos.is_flat and pos.available > 0:
+        if not pos.is_flat and pos.closable > 0:
             cost = pos.avg_cost
             if cost > 0:
                 pnl = price / cost - 1.0

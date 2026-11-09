@@ -387,6 +387,22 @@ class Position:
         return self.quantity == 0
 
     @property
+    def closable(self) -> float:
+        """可平仓数量，**恒为非负**。
+
+        多头 ``available`` 是 T+1 可卖量；空头 ``available`` 存的是**负数**
+        （等于 ``-可买回数量``）。直接拿它和 0 比较会让空头看起来「没有可平量」，
+        于是 ``Strategy.close()`` 对空单直接 return None —— 这才是做空方向
+        在 Python 路径上一笔都平不掉的真正原因（风控拒单是第二层，先卡在这）。
+
+        统一成一个「恒非负」的入口，策略层就不必各自判断多空。
+        """
+        if self.quantity < 0:
+            # 空头 T+0：无挂单占用时 |available| == |quantity|
+            return abs(self.available) if self.available < 0 else abs(self.quantity)
+        return max(0.0, self.available)
+
+    @property
     def is_short(self) -> bool:
         return self.quantity < 0
 

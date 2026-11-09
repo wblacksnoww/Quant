@@ -135,6 +135,27 @@ def _short_opening_qty(order: Order, state: RiskState) -> float:
     return max(0.0, order.quantity - sellable)
 
 
+def _reduces_exposure(order: Order, state: RiskState) -> bool:
+    """该订单成交后，该标的的持仓绝对值是否变小（减仓 / 部分减仓）。
+
+    为什么要单独判一次：``max_order_value_pct`` 的语义是「防手滑梭哈」，
+    约束的是**开仓规模**，而不是「任何一笔委托的名义金额」。用同一把尺子
+    量平仓单会出事 —— 做空浮亏时空头名义市值会超过权益（杠杆效应），
+    平仓单金额随之超限，于是平仓被拒、仓位锁死、无法止损。
+
+    实测：SPY 做空双均线（2025-11~2026-11）因此被拒 84 次，空单一笔
+    ``sell`` 之后就再没平掉过，硬扛到回测结束。做多浮盈后加仓/减仓同理。
+
+    判定用「成交后绝对值是否更小」而不是「方向是否相反」，因为反手单
+    （持多 100 卖 300 → 净空 200）敞口变大，仍然必须受约束。
+    """
+    pos = state.account.get_position(order.symbol)
+    if pos.is_flat:
+        return False
+    signed = order.quantity if order.side is Side.BUY else -order.quantity
+    return abs(pos.quantity + signed) < abs(pos.quantity) - 1e-12
+
+
 class MaxPositionPct(RiskRule):
     rule_id = "max_position_pct"
     display_name = "单票仓位护栏"
@@ -180,6 +201,10 @@ class MaxOrderValuePct(RiskRule):
     description = "单笔委托金额不得超过总权益的指定比例，防止手滑梭哈。"
 
     def check(self, order: Order, state: RiskState) -> RiskDecision:
+        # 减仓单不适用「单笔金额上限」：这条规则防的是开仓梭哈，
+        # 拦截平仓只会把仓位锁死（做空浮亏时尤其致命）。见 _reduces_exposure。
+        if _reduces_exposure(order, state):
+            return RiskDecision.ok()
         if state.equity <= 0:
             return RiskDecision.ok()
         limit = float(self.params.get("limit", 0.20))

@@ -280,14 +280,17 @@ def test_native_short_position_fields_are_consistent(tmp_path):
     from quant.data.store import DataStore, MarketDataService
 
     data = MarketDataService(DataStore(root=tmp_path / "store", provider=SyntheticProvider()))
+    # 用 buy_hold 而不是 dual_ma：dual_ma 具备平仓能力后，回测结束多半是空仓，
+    # 「必须留下空头持仓」这个前提就不稳定了。买入持有做空会一路持到结束，
+    # 这条测试要验的是 C++ 空头字段输出，前提越确定越好。
     cfg = EngineConfig(
-        strategy_id="dual_ma",
+        strategy_id="buy_hold",
         symbols=["US:AAPL"],
         start=date(2024, 1, 1),
         end=date(2024, 12, 31),
         initial_cash=1_000_000,
         direction="short",
-        params={"fast": 5, "slow": 20},
+        params={"position_pct": 0.95},
     )
     result = BacktestEngine(cfg, data).run()
     assert result.status == "finished", result.error

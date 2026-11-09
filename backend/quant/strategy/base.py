@@ -603,7 +603,9 @@ class Strategy(ABC):
         pos = self.ctx.position(symbol)
         qty = self._size(symbol, Side.SELL, quantity, amount, percent)
         if close_only:
-            qty = min(qty, pos.available)
+            # 用 closable 而不是 available：空头的 available 是负数，
+            # min(qty, available) 会直接得到负数量，卖出单永远发不出去。
+            qty = min(qty, pos.closable)
         if qty <= 0:
             return None
         return self._order(symbol, Side.SELL, qty, limit_price, self._tag(tag, reason))
@@ -618,10 +620,12 @@ class Strategy(ABC):
     ) -> Order | None:
         """清仓或按 ``fraction`` 部分退出（0~1）。"""
         pos = self.ctx.position(symbol)
-        if pos.available <= 0:
+        # closable 恒非负，多头=可卖、空头=可买回；不能用 available（空头为负）。
+        closable = pos.closable
+        if closable <= 0:
             return None
         ratio = min(1.0, max(0.0, float(fraction)))
-        qty = pos.available if ratio >= 1.0 else round_down_lot(pos.available * ratio, symbol)
+        qty = closable if ratio >= 1.0 else round_down_lot(closable * ratio, symbol)
         if qty <= 0:
             return None
         return self._order(symbol, Side.SELL, qty, None, self._tag(tag, reason))
@@ -635,7 +639,7 @@ class Strategy(ABC):
             return self.close(symbol, reason=decision.reason)
         pos = self.position(symbol)
         ratio = min(1.0, max(0.0, decision.fraction))
-        qty = round_down_lot(pos.available * ratio, symbol)
+        qty = round_down_lot(pos.closable * ratio, symbol)
         if qty <= 0:
             return None
         return self.sell(symbol, quantity=qty, reason=decision.reason)
@@ -668,7 +672,7 @@ class Strategy(ABC):
         if diff_value > 0:
             return self.buy(symbol, amount=diff_value, tag=tag)
         return self.sell(
-            symbol, quantity=min(round_down_lot(abs(diff_value) / price, symbol), pos.available), tag=tag
+            symbol, quantity=min(round_down_lot(abs(diff_value) / price, symbol), pos.closable), tag=tag
         )
 
     # -- 内部 -------------------------------------------------------------- #
