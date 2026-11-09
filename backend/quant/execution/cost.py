@@ -1,4 +1,4 @@
-"""交易成本模型（A 股 / 美股 / 港股）。
+"""交易成本模型（A 股 / 美股 / 港股 / 虚拟货币 / 场外基金）。
 
 A 股规则依据（2024 年起沪深两市统一口径）：
 
@@ -12,12 +12,21 @@ A 股规则依据（2024 年起沪深两市统一口径）：
 
 * **美股**（``CostModel.for_market("US")``）：佣金 0.01%、无最低佣金、
   无印花税与过户费；无涨跌停、T+0 见 :mod:`quant.execution.rules`。
-* **港股**（``CostModel.for_market("HK")``）：佣金 0.01%、印花税 0.1% **双边**、
-  无最低佣金（真实还有交易征费/交易费/结算费等小额费项，这里忽略）。
+* **港股**（``CostModel.for_market("HK")``）：佣金 0.01%、印花税 0.1% **双边**；
+  交易所与结算机构收取的三项固定费也计入（见 ``hk_*`` 字段）——
+  它们是按成交额比例收的硬成本，忽略它们会让小额交易的成本被低估一半以上：
+  交易征费 0.0027%、交易费 0.00565%、结算费 0.002%（最低 2 元）。
 * **虚拟货币**（``CostModel.for_market("CRYPTO")``）：佣金 0.1% **双边**、无最低佣金、
   无印花税与过户费（各家交易所差异大，正式使用请在请求里覆盖）。
 * **场外基金**（``CostModel.for_market("FUND")``）：引擎费用全 0 —— 申赎费在
   基金模块按申赎记录单独记账，不经过本模型。
+
+**关于默认滑点**
+
+默认值按市场给一个保守的起步值（A 股 5bp、港股 8bp、美股 2bp、加密 5bp），
+因为零滑点意味着"策略永远按理论价成交"——这是最乐观的假设，绝大多数用户
+不会主动去改它，于是回测收益被系统性高估。想让结果与历史基线可比时，
+显式传 ``slippage_bps=0`` 即可。
 """
 
 from __future__ import annotations
@@ -25,6 +34,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..core.types import FeeBreakdown, Side
+
+# 各市场默认滑点（基点）。零滑点是最乐观假设，不适合做默认值。
+DEFAULT_SLIPPAGE_BPS: dict[str, float] = {
+    "CN": 5.0,
+    "HK": 8.0,
+    "US": 2.0,
+    "CRYPTO": 5.0,
+    "FUND": 0.0,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,11 +54,15 @@ class CostModel:
     stamp_tax_rate: float = 5e-4  # 印花税 0.05%，仅卖出（stamp_both_sides=True 时双边）
     transfer_fee_rate: float = 1e-5  # 过户费 0.001%，双向
     # 滑点（基点，1bp = 0.01%）。
-    # 默认 0 保持历史回测可复现，但**零滑点意味着策略永远按理论价成交**，
-    # 是最乐观的假设。可用环境变量 QUANT_DEFAULT_SLIPPAGE_BPS 设一个保守默认值
-    # （A 股建议 5、小盘股 10），或在前端成本设置里显式填写。
+    # 默认 0 保持「历史回测可复现」；EngineConfig 会按市场注入
+    # :data:`DEFAULT_SLIPPAGE_BPS` 的保守值，显式传 0 可关闭。
     slippage_bps: float = 0.0
     stamp_both_sides: bool = False  # 港股印花税买卖双边
+    # 港股三项固定费（按成交额比例，双向）。A 股/美股/加密为 0。
+    hk_txn_levy_rate: float = 0.0  # 交易征费（SFC）0.0027%
+    hk_trading_fee_rate: float = 0.0  # 交易费（HKEX）0.00565%
+    hk_settlement_fee_rate: float = 0.0  # 结算费（HKSCC）0.002%
+    hk_settlement_fee_min: float = 0.0  # 结算费最低收费（2 港元）
 
     # ------------------------------------------------------------------ #
     def _slippage_rate(self) -> float:
@@ -53,11 +75,25 @@ class CostModel:
             return price
         return price * (1.0 + rate) if side is Side.BUY else price * (1.0 - rate)
 
+    def _hk_statutory_fees(self, value: float) -> float:
+        """港股交易所/结算机构固定费（按成交额比例，最低结算费单独兜底）。"""
+        if value <= 0:
+            return 0.0
+        total = value * (self.hk_txn_levy_rate + self.hk_trading_fee_rate)
+        if self.hk_settlement_fee_rate > 0:
+            settle = max(self.hk_settlement_fee_min, value * self.hk_settlement_fee_rate)
+            total += settle
+        return total
+
     def fees(self, side: Side, price: float, quantity: float, *, gross: float | None = None) -> FeeBreakdown:
         """计算一笔成交的全部费用。
 
         ``gross`` 允许显式传入成交金额（当成交价与参考价不同时可保持口径一致）。
         滑点成本按"参考价 × 数量"的偏移计入。
+
+        港股的交易征费/交易费/结算费并入 ``transfer_fee``（同为「交易所与结算机构
+        收取的规费」，与 A 股过户费同性质），这样既有 ``FeeBreakdown`` 结构不用改，
+        前端也能从 ``transfer_fee`` 看到这笔成本确实存在。
         """
         value = float(gross) if gross is not None else abs(float(price) * float(quantity))
         commission = max(self.min_commission, self.commission_rate * value) if value > 0 else 0.0
@@ -65,6 +101,7 @@ class CostModel:
         if value > 0 and (side is Side.SELL or self.stamp_both_sides):
             stamp = self.stamp_tax_rate * value
         transfer_fee = self.transfer_fee_rate * value if value > 0 else 0.0
+        transfer_fee += self._hk_statutory_fees(value)
         return FeeBreakdown(
             commission=commission,
             stamp_tax=stamp,
@@ -116,6 +153,10 @@ class CostModel:
             "transfer_fee_rate": self.transfer_fee_rate,
             "slippage_bps": self.slippage_bps,
             "stamp_both_sides": self.stamp_both_sides,
+            "hk_txn_levy_rate": self.hk_txn_levy_rate,
+            "hk_trading_fee_rate": self.hk_trading_fee_rate,
+            "hk_settlement_fee_rate": self.hk_settlement_fee_rate,
+            "hk_settlement_fee_min": self.hk_settlement_fee_min,
         }
 
     @classmethod
@@ -136,25 +177,34 @@ class CostModel:
         if overrides:
             return cls.from_dict(overrides)
         presets = {
-            "CN": cls(),
+            "CN": cls(slippage_bps=DEFAULT_SLIPPAGE_BPS["CN"]),
             "US": cls(
                 commission_rate=1e-4,
                 min_commission=0.0,
                 stamp_tax_rate=0.0,
                 transfer_fee_rate=0.0,
+                slippage_bps=DEFAULT_SLIPPAGE_BPS["US"],
             ),
             "HK": cls(
                 commission_rate=1e-4,
                 min_commission=0.0,
                 stamp_tax_rate=1e-3,
                 transfer_fee_rate=0.0,
+                slippage_bps=DEFAULT_SLIPPAGE_BPS["HK"],
                 stamp_both_sides=True,
+                # 交易所与结算机构的固定规费：真实成本里占比不小，
+                # 忽略它们会让港股小额交易的有效费率被低估一半以上。
+                hk_txn_levy_rate=2.7e-5,
+                hk_trading_fee_rate=5.65e-5,
+                hk_settlement_fee_rate=2e-5,
+                hk_settlement_fee_min=2.0,
             ),
             "CRYPTO": cls(
                 commission_rate=1e-3,
                 min_commission=0.0,
                 stamp_tax_rate=0.0,
                 transfer_fee_rate=0.0,
+                slippage_bps=DEFAULT_SLIPPAGE_BPS["CRYPTO"],
             ),
             # 场外基金不经引擎撮合；这里给全 0 预设避免静默回退到 A 股费率
             "FUND": cls(
@@ -162,9 +212,28 @@ class CostModel:
                 min_commission=0.0,
                 stamp_tax_rate=0.0,
                 transfer_fee_rate=0.0,
+                slippage_bps=0.0,
             ),
         }
         return presets.get(str(market).strip().upper(), presets["CN"])
 
+    # ------------------------------------------------------------------ #
+    @property
+    def is_zero_cost(self) -> bool:
+        """是否完全无成本（用于回测结果里的"乐观假设"告警）。"""
+        return (
+            self.slippage_bps <= 0
+            and self.commission_rate <= 0
+            and self.stamp_tax_rate <= 0
+            and self.transfer_fee_rate <= 0
+            and self.hk_txn_levy_rate <= 0
+            and self.hk_trading_fee_rate <= 0
+            and self.hk_settlement_fee_rate <= 0
+        )
 
-__all__ = ["CostModel"]
+    @property
+    def is_zero_slippage(self) -> bool:
+        return self.slippage_bps <= 0
+
+
+__all__ = ["DEFAULT_SLIPPAGE_BPS", "CostModel"]

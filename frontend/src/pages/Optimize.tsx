@@ -154,6 +154,19 @@ export function OptimizePage() {
   const trials = job?.trials ?? []
   const folds = job?.folds ?? []
   const wfe = summary.wfe
+  // 多重检验诊断：只在全区间搜索、且目标为夏普时由后端给出。
+  // 它回答的是「这个最优值有多可能是运气」，不是「策略好不好」。
+  const overfitting = summary.overfitting as
+    | {
+        tested?: number
+        best_score?: number
+        expected_max_sharpe_noise?: number
+        deflated_sharpe?: number
+        min_trades_for_significance?: number
+        caveats?: string[]
+        hint?: string
+      }
+    | undefined
   // 全区间搜索没有样本外数据：结论区不能拿 WFE/稳定性充数，否则会显示一排「—」和「否」
   const isSearchOnly = (job?.mode ?? 'search') === 'search'
   const bestMetrics = (job?.best?.metrics ?? {}) as Record<string, number | null | undefined>
@@ -360,6 +373,45 @@ export function OptimizePage() {
                   要判断能不能上实盘，勾选 walk-forward 重跑一次。
                 </Banner>
               </div>
+              {overfitting && (
+                <div style={{ marginTop: 12 }}>
+                  <div className="grid grid-3" style={{ marginBottom: 10 }}>
+                    <Stat
+                      label="噪声阈值"
+                      value={num(overfitting.expected_max_sharpe_noise, 2)}
+                      sub={`${Number(overfitting.tested ?? 0)} 组纯噪声里最大夏普的期望`}
+                      tone={
+                        typeof overfitting.best_score === 'number' &&
+                        typeof overfitting.expected_max_sharpe_noise === 'number' &&
+                        overfitting.best_score > overfitting.expected_max_sharpe_noise
+                          ? 'up'
+                          : 'down'
+                      }
+                    />
+                    <Stat
+                      label="扣偏差后夏普"
+                      value={num(overfitting.deflated_sharpe, 2)}
+                      sub="扣掉挑参数成本后的可信度"
+                      tone={Number(overfitting.deflated_sharpe) >= 0.5 ? 'up' : 'down'}
+                    />
+                    <Stat
+                      label="显著性门槛"
+                      value={num(overfitting.min_trades_for_significance, 0)}
+                      sub="该样本长度下所需最少成交笔数"
+                    />
+                  </div>
+                  {(overfitting.caveats ?? []).map((line) => (
+                    <Banner key={line} kind="danger">
+                      {line}
+                    </Banner>
+                  ))}
+                  {typeof overfitting.hint === 'string' && overfitting.hint && (
+                    <div className="tiny faint" style={{ marginTop: 8 }}>
+                      {overfitting.hint}
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           ) : (
             <>

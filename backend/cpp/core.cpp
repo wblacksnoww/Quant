@@ -133,6 +133,12 @@ FeeBreakdown CostModel::fees(bool buy, double price, double qty, double gross) c
     f.commission = std::max(min_commission, commission_rate * value);
     if (!buy || stamp_both_sides) f.stamp_tax = stamp_tax_rate * value;
     f.transfer_fee = transfer_fee_rate * value;
+    // 港股规费：与 Python CostModel._hk_statutory_fees 保持逐位等价
+    double hk = value * (hk_txn_levy_rate + hk_trading_fee_rate);
+    if (hk_settlement_fee_rate > 0) {
+      hk += std::max(hk_settlement_fee_min, value * hk_settlement_fee_rate);
+    }
+    f.transfer_fee += hk;
   }
   return f;
 }
@@ -156,6 +162,10 @@ CostModel cost_from_dict(const std::map<std::string, double>& d, bool stamp_both
     c.stamp_tax_rate = get("stamp_tax_rate", c.stamp_tax_rate);
     c.transfer_fee_rate = get("transfer_fee_rate", c.transfer_fee_rate);
     c.slippage_bps = get("slippage_bps", c.slippage_bps);
+    c.hk_txn_levy_rate = get("hk_txn_levy_rate", c.hk_txn_levy_rate);
+    c.hk_trading_fee_rate = get("hk_trading_fee_rate", c.hk_trading_fee_rate);
+    c.hk_settlement_fee_rate = get("hk_settlement_fee_rate", c.hk_settlement_fee_rate);
+    c.hk_settlement_fee_min = get("hk_settlement_fee_min", c.hk_settlement_fee_min);
   }
   return c;
 }

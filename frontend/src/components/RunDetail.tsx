@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import type { RunDetail } from '../api/types'
 import { EquityChart, MonthlyReturnChart } from './Charts'
-import { Card, Empty, Stat, StatusBadge, Tabs } from './ui'
+import { Card, Empty, Stat, StatusBadge, Tabs, Banner } from './ui'
 import {
   cx,
   fmtBarTime,
@@ -21,6 +21,18 @@ type ResultTab = 'trades' | 'orders' | 'positions' | 'logs' | 'config'
 export function RunMetrics({ detail }: { detail: RunDetail }) {
   const metrics = detail.metrics ?? {}
   const totalRealized = detail.trades.reduce((sum, trade) => sum + trade.realized_pnl, 0)
+  // 回撤持续期的单位取决于 bar 周期：日线是交易日，分钟线是 bar 数。
+  // 后端同时给出原始周期数（max_drawdown_period），这里按 bar_interval 换算成
+  // 人话，避免"分钟级回测显示 480 个交易日"这种明显错误。
+  const barInterval = String((detail.config as Record<string, unknown> | undefined)?.bar_interval ?? '1d')
+  const barsPerDay: Record<string, number> = { '1m': 240, '5m': 48, '15m': 16, '30m': 8, '60m': 4 }
+  const periods = Number(metrics.max_drawdown_period ?? metrics.max_drawdown_days ?? 0)
+  const perDay = barsPerDay[barInterval] ?? 0
+  const drawdownSub =
+    perDay > 0
+      ? `持续 ${Math.max(1, Math.round(periods / perDay))} 个交易日（${periods} 根 ${barInterval}）`
+      : `持续 ${periods} 个交易日`
+  const notSignificant = metrics.stats_significant === false
   return (
     <div className="grid grid-4">
       <Stat
@@ -32,12 +44,16 @@ export function RunMetrics({ detail }: { detail: RunDetail }) {
       <Stat
         label="夏普 / 索提诺"
         value={`${fmtNumber(metrics.sharpe, 2)} / ${fmtNumber(metrics.sortino, 2)}`}
-        sub={`波动率 ${fmtPct(metrics.volatility)}`}
+        sub={
+          notSignificant
+            ? `波动率 ${fmtPct(metrics.volatility)} · 样本不足`
+            : `波动率 ${fmtPct(metrics.volatility)}`
+        }
       />
       <Stat
         label="最大回撤"
         value={fmtPct(metrics.max_drawdown)}
-        sub={`${metrics.max_drawdown_days ?? 0} 个交易日`}
+        sub={drawdownSub}
         tone="down"
       />
       <Stat
@@ -72,8 +88,20 @@ export function RunMetrics({ detail }: { detail: RunDetail }) {
 export function RunDetailBody({ detail }: { detail: RunDetail }) {
   const [tab, setTab] = useState<ResultTab>('trades')
   const metrics = detail.metrics ?? {}
+  const notes = Array.isArray(metrics.notes) ? metrics.notes : []
   return (
     <>
+      {/* 指标口径提示：样本不足 / 爆仓导致收益序列无效等。
+          后端已经算出来了，不显示出来等于没算。 */}
+      {notes.length > 0 && (
+        <Banner kind={metrics.stats_significant === false ? 'warn' : 'info'}>
+          <div className="col" style={{ gap: 4 }}>
+            {notes.map((note) => (
+              <span key={note}>· {note}</span>
+            ))}
+          </div>
+        </Banner>
+      )}
       <Card title="权益曲线" description="上方总权益，下方回撤；滚轮或拖拽缩放">
         <EquityChart points={detail.equity_curve} height={320} />
       </Card>

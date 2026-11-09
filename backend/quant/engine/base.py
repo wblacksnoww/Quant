@@ -50,17 +50,31 @@ class EngineConfig:
     direction: str = "long"
 
     def cost_model(self) -> object:
-        """按市场取成本模型，并把默认滑点/冲击注入（用户未显式指定时）。"""
-        from ..execution.cost import CostModel
+        """按市场取成本模型，并把默认滑点注入（用户未显式指定时）。
+
+        优先级：请求里显式给的 ``cost`` > 环境变量 ``QUANT_DEFAULT_SLIPPAGE_BPS``
+        > 市场默认（:data:`quant.execution.cost.DEFAULT_SLIPPAGE_BPS`）。
+
+        用市场默认兜底的理由：零滑点意味着"策略永远按理论价成交"，是最乐观的
+        假设；而绝大多数用户不会主动去改它。默认给一个保守值（A 股 5bp），
+        让回测结论天然偏保守一点。要与历史结果逐点对比时可显式传 0。
+        """
+        from ..execution.cost import DEFAULT_SLIPPAGE_BPS, CostModel
 
         overrides = dict(self.cost or {})
         if "slippage_bps" not in overrides:
+            configured: float | None = None
             try:
                 from ..config import get_settings
 
-                configured = float(get_settings().default_slippage_bps)
-            except Exception:  # noqa: BLE001 - 配置不可用时退回 0
-                configured = 0.0
+                env_value = get_settings().default_slippage_bps
+                # 配置默认值是 0，但 0 在这里是"没配"与"显式关闭"的歧义值。
+                # 约定：环境变量 > 0 视为显式配置；否则用市场默认值。
+                configured = float(env_value) if env_value and float(env_value) > 0 else None
+            except Exception:  # noqa: BLE001 - 配置不可用时用市场默认
+                configured = None
+            if configured is None:
+                configured = DEFAULT_SLIPPAGE_BPS.get((self.market or "CN").upper(), 5.0)
             if configured > 0:
                 # 只在市场预设之上补一个滑点，其余费率仍用市场默认
                 base = CostModel.for_market(self.market)

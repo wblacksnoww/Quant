@@ -324,6 +324,13 @@ class Optimizer:
 
         result.best = self._pick_best(result.trials)
         result.summary = self._summarize(result.trials, request)
+        # 样本内寻优必然带选择偏差，把"有多不可信"量化进 summary。
+        # 只加诊断字段，不改排序 —— 排序规则是用户的显式选择。
+        caveat = self._summary_search_caveat(result.trials, request)
+        if caveat:
+            result.summary["overfitting"] = caveat
+            for line in caveat.get("caveats", []):
+                result.summary.setdefault("warnings", []).append(line)
         self._progress(1.0, "寻优完成")
         return result
 
@@ -385,6 +392,80 @@ class Optimizer:
         return result
 
     # ------------------------------------------------------------------ #
+    @staticmethod
+    def _summary_search_caveat(trials: Sequence[Trial], request: OptimizeRequest) -> dict[str, Any]:
+        """把"样本内最优有多不可信"量化出来，而不只是嘴上提醒。
+
+        核心问题（多重检验 / data snooping）：在一段历史上试 N 组参数，
+        然后把最好那组当成"策略能力"，等于在 N 次抽样里取最大值 ——
+        即使所有参数都是纯噪声，最大值也会显著为正。
+
+        这里给两个可操作的数字：
+
+        * ``expected_max_sharpe_noise``：N 组纯噪声里最大夏普的期望值，
+          约 ``sqrt(2*ln(N))``。测得的夏普若没明显超过它，说明**可能是运气**。
+        * ``deflated_sharpe``：用 Bailey & López de Prado 的近似，
+          把多重检验与样本长度一起扣掉后的夏普。这才是"扣掉挑参数成本后"
+          的可信度。
+
+        只输出提示，不改排序 —— 排序规则是用户的显式选择，不该被偷偷改掉。
+        """
+        tested = [t for t in trials if t.status == "ok" and t.score is not None]
+        if not tested or request.objective != "sharpe":
+            return {}
+        n = len(tested)
+        if n < 2:
+            return {}
+
+        best = max(tested, key=lambda t: t.score or float("-inf"))
+        observed = float(best.score or 0.0)
+        # N 组独立采样的最大值的期望（高斯近似）
+        expected_noise = math.sqrt(2.0 * math.log(n))
+
+        # 用试验间夏普的离散度估计"单个参数组合真实夏普的方差"，
+        # 再折算出在 N 次挑选下被高估的幅度。
+        scores = [float(t.score or 0.0) for t in tested]
+        spread = statistics.pstdev(scores) if n > 1 else 0.0
+        # 挑选 N 次会把最大值推到 ~ mean + spread*sqrt(2 ln N) 的位置
+        selection_bias = spread * expected_noise
+        deflated = observed - selection_bias
+
+        years = max((request.end - request.start).days / 365.25, 1e-9)
+        trades = float(best.metrics.get("trade_count") or 0.0)
+        # 统计显著所需的最少成交笔数（t≈2 的粗估）：年化夏普 < 1 的策略
+        # 往往需要 3~5 年、上百笔交易才能与随机区分开。
+        min_trades_rule = max(request.min_trades, int(round(30 / max(years, 0.5))))
+
+        caveats: list[str] = []
+        if observed <= expected_noise:
+            caveats.append(
+                f"最优夏普 {observed:.2f} 未超过「{n} 组纯噪声的最大值期望」{expected_noise:.2f}，"
+                "这组参数可能只是运气，不建议直接实盘。"
+            )
+        if deflated < 0.5:
+            caveats.append(
+                f"扣除多重检验偏差后的夏普约 {deflated:.2f}（< 0.5），"
+                "说明优势大部分来自挑选，而不是稳定能力。"
+            )
+        if trades < min_trades_rule:
+            caveats.append(
+                f"最优组合仅有 {int(trades)} 笔成交，"
+                f"在 {years:.1f} 年样本上不足 {min_trades_rule} 笔的显著性门槛。"
+            )
+
+        return {
+            "tested": n,
+            "best_score": round(observed, 4),
+            "expected_max_sharpe_noise": round(expected_noise, 4),
+            "deflated_sharpe": round(deflated, 4),
+            "min_trades_for_significance": min_trades_rule,
+            "caveats": caveats,
+            "hint": (
+                "样本内最优参数天然被高估。上实盘前请用 walk_forward 模式做样本外验证，"
+                "或至少在时间上切出后 30% 作为留出集单独跑一次。"
+            ),
+        }
+
     @staticmethod
     def _pick_best(trials: Sequence[Trial]) -> Trial | None:
         """按目标值挑最优。只考虑 status=ok 且目标值有限的组合。"""

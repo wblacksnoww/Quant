@@ -30,7 +30,7 @@ from ..data.store import MarketDataService
 from ..execution.broker import SimBroker
 from ..execution.cost import CostModel
 from ..execution.matching import MatchingEngine
-from ..metrics.performance import average_exposure, compute
+from ..metrics.performance import average_exposure, compute, infer_periods_per_year
 from ..risk.base import DEFAULT_RULES, RiskManager
 from ..strategy.base import Strategy
 from ..strategy.custom_fields import NEWS_FIELDS
@@ -189,6 +189,9 @@ class BacktestEngine(BaseEngine):
                 return self._run_native(frames, result)
 
             self._report(0.12, "准备策略与账户")
+            # Python 路径同样要把成本假设落进日志，否则用户换个策略
+            # 走的是另一条引擎、却少了这条提醒
+            self._report_cost_assumptions(result, cfg)
             session = self._build_session(frames)
             self._session = session
             session.begin()
@@ -213,7 +216,11 @@ class BacktestEngine(BaseEngine):
                         i = imap.get(ts)
                         if i is None:
                             continue
-                        bars[symbol] = bar_from_frame(frames[symbol], i, symbol)
+                        # 分钟回测必须带 freq：StrategyContext 与 custom_rule
+                        # 靠它判断时间戳该按日线收盘还是分钟原样解释。
+                        bars[symbol] = bar_from_frame(
+                            frames[symbol], i, symbol, freq=cfg.bar_interval
+                        )
                         indexes[symbol] = i
                     if not bars:
                         continue
@@ -478,6 +485,10 @@ class BacktestEngine(BaseEngine):
         while len(extras) < len(symbols):
             extras.append({})
 
+        # 成本假设必须写进结果日志：回测最常见的误读就是"策略年化 40%"
+        # 而其实用了零滑点 + 零佣金。用户看的是报表不是代码，只能靠这里提示。
+        self._report_cost_assumptions(result, cfg)
+
         progress = self._make_progress_cb()
         cost_model = (
             cfg.cost_model() if hasattr(cfg, "cost_model") else CostModel.for_market(cfg.market, cfg.cost)
@@ -563,6 +574,7 @@ class BacktestEngine(BaseEngine):
                 rf_annual=cfg.risk_free_rate,
                 benchmark=_align_benchmark(cfg.benchmark, frames, equity.index),
                 exposure=average_exposure(curve),
+                periods=infer_periods_per_year(equity, cfg.market, cfg.bar_interval),
             )
         if self.recorder is not None:
             self.recorder.finalize(result)
@@ -581,6 +593,34 @@ class BacktestEngine(BaseEngine):
                 recorder.update_progress(progress, message)
 
         return cb
+
+    def _report_cost_assumptions(self, result: EngineResult, cfg: EngineConfig) -> None:
+        """把成本假设落进运行日志，避免用户误读一个乐观的回测结果。
+
+        零滑点/零佣金的回测不是"错"，但它回答的是"在完美世界里这个信号赚不赚钱"，
+        而不是"我实盘能赚多少"。这两者的差距在小资金、高换手策略上可以是
+        全部收益。必须让用户在结果页一眼看到。
+        """
+        try:
+            cost = cfg.cost_model()
+        except Exception:  # noqa: BLE001 - 取不到成本模型不影响回测本身
+            return
+        if getattr(cost, "is_zero_cost", False):
+            level = "error"
+            message = (
+                "本次回测未计任何交易成本（佣金/印花税/滑点均为 0）。"
+                "这是完美世界假设，实盘收益会显著低于此结果，请勿直接作为预期收益。"
+            )
+        elif getattr(cost, "is_zero_slippage", False):
+            level = "warning"
+            message = (
+                "本次回测滑点为 0，成交价按理论价计算。高换手策略的实际收益会明显低于此结果；"
+                "建议在成本设置里给 3~10bp 滑点后重跑对比。"
+            )
+        else:
+            return
+        log.warning(message)
+        result.logs.append({"ts": datetime.now().isoformat(), "level": level, "message": message})
 
     def _bar_moment(self, stamp: object, market: Market) -> datetime:
         """把一根 bar 的时间戳翻译成 PIT 时刻（引擎内唯一入口）。
@@ -833,6 +873,7 @@ class BacktestEngine(BaseEngine):
             rf_annual=cfg.risk_free_rate,
             benchmark=benchmark_curve,
             exposure=average_exposure(curve),
+            periods=infer_periods_per_year(equity, cfg.market, cfg.bar_interval),
         )
         result.equity_curve = session.equity_curve
         result.trades = [t.to_dict() for t in trades]

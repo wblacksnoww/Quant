@@ -384,6 +384,8 @@ export interface Metrics {
   sortino?: number
   max_drawdown?: number
   max_drawdown_days?: number
+  /** 回撤持续期的真实口径：权益序列周期数（日线=交易日，分钟线=bar 数） */
+  max_drawdown_period?: number
   calmar?: number
   win_rate?: number
   profit_factor?: number
@@ -403,6 +405,12 @@ export interface Metrics {
   benchmark_return?: number | null
   excess_return?: number | null
   monthly_returns?: Record<string, number>
+  /** 年化所用周期数（252 / 365 / 252×每日bar数），便于核对夏普口径 */
+  periods_per_year?: number
+  /** 样本是否达到统计显著性门槛（< 30 个周期时为 false） */
+  stats_significant?: boolean
+  /** 数据质量提示（爆仓导致收益序列无效、样本不足等） */
+  notes?: string[]
   [key: string]: unknown
 }
 

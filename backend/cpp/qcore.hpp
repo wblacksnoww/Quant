@@ -54,6 +54,13 @@ struct CostModel {
   double transfer_fee_rate = 1e-5;
   double slippage_bps = 0.0;
   bool stamp_both_sides = false;
+  // 港股交易所/结算机构固定规费（与 Python CostModel 同名同义）。
+  // 不镜像过来的话，港股回测的费用会比 Python 路径低——两条路径的
+  // 等价性测试会失败，而"哪条路径对"取决于市场，无法靠放宽断言掩盖。
+  double hk_txn_levy_rate = 0.0;
+  double hk_trading_fee_rate = 0.0;
+  double hk_settlement_fee_rate = 0.0;
+  double hk_settlement_fee_min = 0.0;
 
   double slippage_price(bool buy, double price) const;
   FeeBreakdown fees(bool buy, double price, double qty, double gross) const;

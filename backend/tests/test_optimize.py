@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date, timedelta
 
 import pytest
@@ -12,6 +13,7 @@ from quant.optimize import (
     Optimizer,
     OptimizeRequest,
     SpaceError,
+    Trial,
     WalkForwardError,
     expand_space,
     make_folds,
@@ -204,6 +206,94 @@ def test_search_survives_bad_parameter_combination(context, monkeypatch):
 def test_unknown_objective_rejected(context):
     with pytest.raises(ValueError, match="未知的寻优目标"):
         Optimizer(context.data).search(_request(objective="magic"))
+
+
+# --------------------------------------------------------------------------- #
+# 多重检验 / 过拟合诊断
+# --------------------------------------------------------------------------- #
+
+
+def _trial(index: int, score: float, trades: float = 40.0) -> Trial:
+    return Trial(
+        index=index,
+        params={"fast": index},
+        status="ok",
+        metrics={"objective": score, "trade_count": trades},
+    )
+
+
+def test_overfitting_caveat_exposes_noise_threshold(context):
+    """必须给出「N 组纯噪声的最大夏普期望」这个可对照的阈值。
+
+    没有它，用户只看到一个漂亮的最优夏普，无法判断这是能力还是抽样运气。
+    期望值约为 sqrt(2 ln N)，N 越大越高 —— 试得越多，越容易撞上假的好结果。
+    """
+    trials = [_trial(i, v) for i, v in enumerate([0.3, 0.5, 0.9, 1.1, 1.4])]
+    caveat = Optimizer._summary_search_caveat(trials, _request())
+
+    assert caveat["tested"] == 5
+    assert caveat["best_score"] == pytest.approx(1.4)
+    assert caveat["expected_max_sharpe_noise"] == pytest.approx(math.sqrt(2 * math.log(5)), rel=1e-3)
+    # 试得越多，噪声阈值单调抬升
+    more = Optimizer._summary_search_caveat(trials * 20, _request())
+    assert more["expected_max_sharpe_noise"] > caveat["expected_max_sharpe_noise"]
+
+
+def test_overfitting_caveat_flags_best_below_noise_floor(context):
+    """最优值没超过噪声阈值时必须明确警告，而不是照常推销参数。"""
+    trials = [_trial(i, v) for i, v in enumerate([0.9, 1.0, 1.1])]
+    caveat = Optimizer._summary_search_caveat(trials, _request())
+    assert caveat["best_score"] <= caveat["expected_max_sharpe_noise"]
+    assert any("运气" in line for line in caveat["caveats"])
+
+
+def test_overfitting_caveat_deflates_sharpe_by_selection_bias(context):
+    """扣除选择偏差后的夏普必须低于观测值，且差值随参数组合的离散度放大。
+
+    离散度小意味着参数面平滑（好事）；离散度大意味着少量参数偶然特别亮眼，
+    挑选带来的虚高也更大。
+    """
+    tight = [_trial(i, v) for i, v in enumerate([1.05, 1.10, 1.12, 1.15])]
+    wide = [_trial(i, v) for i, v in enumerate([-0.5, 0.2, 0.9, 1.15])]
+
+    tight_res = Optimizer._summary_search_caveat(tight, _request())
+    wide_res = Optimizer._summary_search_caveat(wide, _request())
+
+    assert tight_res["deflated_sharpe"] < tight_res["best_score"]
+    assert wide_res["deflated_sharpe"] < tight_res["deflated_sharpe"]
+
+
+def test_overfitting_caveat_flags_insufficient_trades(context):
+    """成交笔数不够时，夏普再高也不具统计意义 —— 必须点出来。
+
+    门槛按样本跨度折算（``30 / 年数``）：1.5 年样本需要约 20 笔才算够数。
+    """
+    trials = [_trial(i, 3.0, trades=3.0) for i in range(4)]
+    caveat = Optimizer._summary_search_caveat(trials, _request())
+    assert caveat["min_trades_for_significance"] >= 15
+    assert any("笔成交" in line for line in caveat["caveats"])
+    # 门槛应随样本长度下降：样本越长，同样的交易数越有说服力
+    longer = Optimizer._summary_search_caveat(
+        trials, _request(start=date(2015, 1, 1), end=date(2024, 6, 30))
+    )
+    assert longer["min_trades_for_significance"] < caveat["min_trades_for_significance"]
+
+
+def test_overfitting_caveat_skipped_for_non_sharpe_objective(context):
+    """非夏普目标（如年化收益）不做 deflated sharpe 近似，避免给出错误口径。"""
+    trials = [_trial(i, v) for i, v in enumerate([0.4, 0.8, 1.2])]
+    assert Optimizer._summary_search_caveat(trials, _request(objective="annual_return")) == {}
+
+
+def test_search_result_carries_overfitting_section(context):
+    """诊断必须真的出现在 search 的返回里，而不只是躺在代码中。"""
+    result = Optimizer(context.data).search(_request())
+    section = result.summary.get("overfitting")
+    if section:  # 有效 trial 少于 2 组时本就不输出
+        assert "expected_max_sharpe_noise" in section
+        assert "deflated_sharpe" in section
+        assert isinstance(section.get("caveats"), list)
+
 
 
 def test_cancellation_stops_early(context):

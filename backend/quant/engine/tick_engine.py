@@ -23,7 +23,7 @@ import pandas as pd
 
 from ..core.events import EventBus
 from ..data.store import MarketDataService
-from ..metrics.performance import compute
+from ..metrics.performance import compute, infer_periods_per_year
 from .base import BaseEngine, EngineConfig, EngineResult
 from .tick import SyntheticTickProvider, TickProvider, build_tick_frame_from_provider
 
@@ -148,7 +148,14 @@ class TickBacktestEngine(BaseEngine):
                 merged["total_equity"].to_numpy(dtype="float64"),
                 index=pd.to_datetime(merged["dt"]),
             )
-            result.metrics = compute(equity, initial_equity=cfg.initial_cash, rf_annual=cfg.risk_free_rate)
+            result.metrics = compute(
+                equity,
+                initial_equity=cfg.initial_cash,
+                rf_annual=cfg.risk_free_rate,
+                # tick 引擎的权益曲线是按 tick 聚合的，年化周期数远超日线：
+                # 用 252 会把波动率压掉一个数量级。按实际采样密度推断。
+                periods=infer_periods_per_year(equity, cfg.market, "1m"),
+            )
             if synthetic:
                 # 把"这是模拟数据"这个事实记进日志，避免报告被误读
                 result.logs.append(
