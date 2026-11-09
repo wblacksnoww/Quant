@@ -86,10 +86,24 @@ class Account:
         return sum(p.unrealized_pnl for p in self.positions.values())
 
     def last_price(self, symbol: str) -> float:
+        """最新已知价：**优先全局盯市价**，其次才退回持仓价。
+
+        不能反过来「优先持仓的 last_price」。:meth:`mark_price` 只在持仓
+        非空时更新 ``Position.last_price``，而 ``positions`` 里会一直留着
+        已清零的仓位对象——于是某个标的一旦「持仓 → 平仓」，它的
+        ``Position.last_price`` 就永久停在平仓前的那个价格，尽管
+        ``_last_prices`` 每天都在刷新。
+
+        这会让所有按「最新价 × 数量」估算敞口的逻辑拿到陈旧价：实测 BTC
+        从 88,348 跌到 68,117 时，一次 93% 权益的开仓被算成 120.8%，
+        被 ``max_position_pct`` 判超限拒绝；同一标的后续 4 个金叉信号
+        全部误杀（RSI 策略的误拒率高达 61%~75%）。
+        """
+        price = self._last_prices.get(symbol, 0.0)
+        if price > 0:
+            return price
         pos = self.positions.get(symbol)
-        if pos and pos.last_price:
-            return pos.last_price
-        return self._last_prices.get(symbol, 0.0)
+        return pos.last_price if pos is not None else 0.0
 
     # ------------------------------------------------------------------ #
     # 行情驱动

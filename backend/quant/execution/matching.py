@@ -165,7 +165,14 @@ class MatchingEngine:
                 base_price = max(limit_price, bar.open)
 
         # --- 滑点 ------------------------------------------------------- #
-        price = self.cost_model.slippage_price(side, base_price) if self.allow_slippage else base_price
+        # 滑点**不**写进成交价，而是作为费用单独收（见 :meth:`fees`）。
+        #
+        # 曾经这里做 ``price = slippage_price(side, base_price)``：成交价含
+        # 滑点，同时 ``fees()`` 又把「成交价 - 基准价」记进 ``FeeBreakdown``，
+        # 而落账是 ``gross + fees.total`` —— 同一笔滑点被扣了两次（1% 滑点
+        # 实测扣 2%）。而且交价被偏移后，限价单会出现「成交价高于限价」，
+        # 与「成交价就是策略看到的价格」的约定相反。
+        price = base_price
 
         # --- 成交量约束 -------------------------------------------------- #
         requested = order.remaining
@@ -241,12 +248,19 @@ class MatchingEngine:
     def fees(
         self, order: Order, price: float, quantity: float, base_price: float | None = None
     ) -> FeeBreakdown:
-        """计算成交费用。滑点成本单独记一笔，方便成本归因。"""
+        """计算成交费用。
+
+        滑点成本单独记一笔（方便成本归因），并且**只在这一处收一次**：
+        成交价 ``price`` 不含滑点，滑点额按基点从 ``base_price`` 折算，
+        随 ``FeeBreakdown.total`` 进入现金流。若再让成交价偏移，现金流
+        会变成 ``gross(含滑点) + 滑点``，等于收两遍。
+        """
         gross = price * quantity
         base = self.cost_model.fees(order.side, price, quantity, gross=gross)
         slip = 0.0
         if self.allow_slippage and base_price is not None and base_price > 0:
-            slip = abs(price - base_price) * quantity
+            slipped = self.cost_model.slippage_price(order.side, base_price)
+            slip = abs(slipped - base_price) * quantity
         return FeeBreakdown(
             commission=base.commission,
             stamp_tax=base.stamp_tax,

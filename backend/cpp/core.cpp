@@ -146,7 +146,11 @@ FeeBreakdown CostModel::fees(bool buy, double price, double qty, double gross) c
 double CostModel::estimate_buy_cost(double price, double qty) const {
   double value = std::abs(price * qty);
   FeeBreakdown f = fees(true, price, qty, value);
-  return value + f.total();
+  // 滑点以 FeeBreakdown.slippage 的形式从现金扣掉（镜像 Python
+  // CostModel.estimate_buy_cost），估算时漏掉会让「按可用资金刚好买满」
+  // 的单在落账时现金不足。
+  double slip = std::abs(slippage_price(true, price) - price) * std::abs(qty);
+  return value + f.total() + slip;
 }
 
 CostModel cost_from_dict(const std::map<std::string, double>& d, bool stamp_both_sides) {
@@ -238,12 +242,14 @@ void Account::split_close_open(const std::string& symbol, bool buy, double qty, 
 }
 Position& Account::get_position(const std::string& symbol) { return positions[symbol]; }
 double Account::last_price_of(const std::string& symbol) const {
-  // 镜像 Python Account.last_price：优先取持仓的 last_price
-  // （清仓后仍是最后一笔成交价的旧值），其次全局 mark 价。
-  auto pit = positions.find(symbol);
-  if (pit != positions.end() && pit->second.last_price != 0.0) return pit->second.last_price;
+  // 优先全局盯市价（每日 mark 必刷新），其次才退回持仓价。
+  // 反过来会有陈旧价陷阱：mark_price 只在持仓非空时写 Position::last_price，
+  // 清仓后仓位对象仍留在 map 里，它的 last_price 就永久冻结在平仓前，
+  // 风控按「陈旧价 × 数量」估敞口会大面积误拒（BTC 实测 4 个金叉全被拒）。
   auto it = last_prices.find(symbol);
-  return it != last_prices.end() ? it->second : 0.0;
+  if (it != last_prices.end() && it->second > 0.0) return it->second;
+  auto pit = positions.find(symbol);
+  return pit != positions.end() ? pit->second.last_price : 0.0;
 }
 void Account::mark_price(const std::string& symbol, double price) {
   if (is_nan(price) || price <= 0) return;
@@ -421,7 +427,11 @@ MatchOutcome Matcher::match(const Order& order, const BarView& bar, double avail
     }
   }
 
-  double price = cost.slippage_price(order.buy, base_price);
+  // 滑点不写进成交价，而是作为费用单独收（见 Matcher::fees）。
+  // 早前这里是 price = cost.slippage_price(...)，而 fees() 又把价差记进
+  // FeeBreakdown，落账按 gross + total 结算 → 同一笔滑点扣两遍；
+  // 且成交价被推出限价范围，与「成交价即策略看到的价格」的约定相反。
+  double price = base_price;
 
   double requested = order.remaining();
   double qty = requested;
@@ -486,7 +496,10 @@ double Matcher::affordable_quantity(double cash, double price, double lot) const
 FeeBreakdown Matcher::fees(const Order& order, double price, double qty, double base_price) const {
   double gross = price * qty;
   FeeBreakdown base = cost.fees(order.buy, price, qty, gross);
-  double slip = std::abs(price - base_price) * qty;
+  // 滑点只在这一处收一次：成交价不含它，按基点从基准价折算成费用。
+  double slip = 0.0;
+  if (base_price > 0.0)
+    slip = std::abs(cost.slippage_price(order.buy, base_price) - base_price) * std::abs(qty);
   base.slippage = slip;
   return base;
 }
@@ -861,10 +874,23 @@ std::string RiskManager::pre_trade(const Order& o, Account& acct, ClockNs now_ns
         return buf;
       }
     } else if (rule.id == "max_drawdown") {
-      if (o.buy && drawdown >= rule.p_limit) {
-        std::snprintf(buf, sizeof(buf), "[风控:%s] 当前回撤 %.2f%% 超过阈值 %.2f%%，停止开仓",
-                      rule.id.c_str(), drawdown * 100, rule.p_limit * 100);
-        return buf;
+      if (drawdown >= rule.p_limit) {
+        // 熔断只拦「开新仓」，不拦「离场」（镜像 Python _reduces_exposure）。
+        // 做空浮亏时回撤扩大，若把买回平空也拒掉，空单就永久锁死：
+        // 回撤继续放大 → 继续熔断 → 硬扛到回测结束。实测 ETH 被锁 81 天。
+        auto pit = acct.positions.find(o.symbol);
+        bool reduces = false;
+        if (pit != acct.positions.end() && !pit->second.flat()) {
+          double before = std::abs(pit->second.quantity);
+          double signed_qty = o.buy ? o.quantity : -o.quantity;
+          double after = std::abs(pit->second.quantity + signed_qty);
+          reduces = after < before - 1e-12;
+        }
+        if (!reduces) {
+          std::snprintf(buf, sizeof(buf), "[风控:%s] 当前回撤 %.2f%% 超过阈值 %.2f%%，停止开仓",
+                        rule.id.c_str(), drawdown * 100, rule.p_limit * 100);
+          return buf;
+        }
       }
     } else if (rule.id == "order_rate_limit") {
       double now_s = static_cast<double>(now_ns) / 1e9;

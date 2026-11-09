@@ -265,10 +265,17 @@ class DailyLossLimit(RiskRule):
 class MaxDrawdown(RiskRule):
     rule_id = "max_drawdown"
     display_name = "最大回撤熔断"
-    description = "从权益峰值回撤超过阈值后，拒绝一切买入指令。"
+    description = "从权益峰值回撤超过阈值后，拒绝一切开仓指令（减仓离场仍然放行）。"
 
     def check(self, order: Order, state: RiskState) -> RiskDecision:
-        if order.side is Side.SELL and _short_opening_qty(order, state) <= 0:
+        # 熔断的语义是「不再开新仓」，不是「不许离场」：减仓单（平多卖出、
+        # 买回平空）永远放行，反手/加仓单照拦。
+        #
+        # 曾经这里判的是「卖出且无开空量」，只放过了纯平多；「买回平空」
+        # 被当成开仓拒掉，做空浮亏时仓位就再也平不掉——回撤继续放大、
+        # 继续熔断，空单硬扛到回测结束。实测 ETH 双均线做空被锁 81 天，
+        # 81 笔平仓单全部被拒。
+        if _reduces_exposure(order, state):
             return RiskDecision.ok()
         limit = float(self.params.get("limit", 0.20))
         if state.drawdown >= limit:

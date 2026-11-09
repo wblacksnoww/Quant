@@ -111,16 +111,27 @@ class CostModel:
 
     # ------------------------------------------------------------------ #
     def estimate_buy_cost(self, price: float, quantity: float) -> float:
-        """买入所需现金总额（成交额 + 费用），用于资金校验与下单量折算。"""
+        """买入所需现金总额（成交额 + 费用 + 滑点），用于资金校验与下单量折算。
+
+        滑点必须算进来：它最终会以 ``FeeBreakdown.slippage`` 的形式从现金里
+        扣掉（见 :meth:`MatchingEngine.fees`），估算时漏掉它，就会出现
+        「按可用资金刚好买满、落账时现金不足」的跳空误判。
+        """
         value = abs(price * quantity)
         fees = self.fees(Side.BUY, price, quantity, gross=value)
-        return value + fees.total
+        return value + fees.total + self._slippage_cost(Side.BUY, price, quantity)
 
     def estimate_sell_proceeds(self, price: float, quantity: float) -> float:
-        """卖出可回收现金（成交额 - 费用）。"""
+        """卖出可回收现金（成交额 - 费用 - 滑点）。"""
         value = abs(price * quantity)
         fees = self.fees(Side.SELL, price, quantity, gross=value)
-        return value - fees.total
+        return value - fees.total - self._slippage_cost(Side.SELL, price, quantity)
+
+    def _slippage_cost(self, side: Side, price: float, quantity: float) -> float:
+        """滑点造成的金额损耗（按基准价折算，不改变成交价）。"""
+        if price <= 0 or quantity == 0:
+            return 0.0
+        return abs(self.slippage_price(side, price) - price) * abs(quantity)
 
     def max_affordable_quantity(self, cash: float, price: float, lot_size: int = 100) -> float:
         """在给定现金和价格下可买入的最大数量。

@@ -207,3 +207,52 @@ def test_short_position_can_close_after_loss(use_native: bool) -> None:
     buys = [t for t in result.trades if t["side"] == "buy"]
     assert sells, "应当先开空"
     assert buys, "浮亏后必须能买回平空，否则仓位被锁死"
+
+
+# --------------------------------------------------------------------------- #
+# 回撤熔断同样要放过减仓单
+# --------------------------------------------------------------------------- #
+def _drawdown_manager(limit: float = 0.30) -> RiskManager:
+    return RiskManager.from_config([{"id": "max_drawdown", "limit": limit}])
+
+
+def _seed_peak(manager: RiskManager, account: Account) -> None:
+    """先跑一次 build_state，把当前权益记为峰值。"""
+    manager.pre_trade(CoreOrder(SYMBOL, Side.BUY, 1), account, now=datetime(2025, 6, 2))
+
+
+def test_drawdown_breaker_allows_short_close() -> None:
+    """回撤熔断期间，买回平空必须放行，否则空单永久锁死。"""
+    account = _account_with_short(950, 100.0)  # 权益 10 万
+    manager = _drawdown_manager(0.30)
+    _seed_peak(manager, account)
+
+    account.mark_price(SYMBOL, 150.0)  # 空头亏 4.75 万 → 权益 5.25 万，回撤 47.5%
+    assert account.equity() < 60_000
+
+    order = CoreOrder(SYMBOL, Side.BUY, 950)
+    decision = manager.pre_trade(order, account, now=datetime(2025, 7, 2))
+    assert decision.allowed, f"熔断把平空单也拦了：{decision.reason}"
+
+
+def test_drawdown_breaker_allows_long_reduce() -> None:
+    """回撤熔断期间，减仓卖出同样放行。"""
+    account = _account_with_long(950, 100.0)
+    manager = _drawdown_manager(0.30)
+    _seed_peak(manager, account)
+
+    account.mark_price(SYMBOL, 60.0)  # 多头亏 3.8 万 → 回撤 38%
+    order = CoreOrder(SYMBOL, Side.SELL, 500)
+    assert manager.pre_trade(order, account, now=datetime(2025, 7, 2)).allowed
+
+
+def test_drawdown_breaker_still_blocks_opening() -> None:
+    """熔断本意不能丢：回撤超限时开仓依旧拒绝。"""
+    account = Account(100_000.0)
+    account.mark_price(SYMBOL, 100.0)
+    manager = _drawdown_manager(0.30)
+    manager.peak_equity = 200_000.0  # 权益 10 万 / 峰值 20 万 = 回撤 50%
+
+    decision = manager.pre_trade(CoreOrder(SYMBOL, Side.BUY, 100), account, now=datetime(2025, 7, 2))
+    assert not decision.allowed
+    assert decision.rule == "max_drawdown"
