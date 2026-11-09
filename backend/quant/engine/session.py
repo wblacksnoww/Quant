@@ -26,7 +26,7 @@ import pandas as pd
 from ..core.clock import Clock
 from ..core.events import EventBus
 from ..core.portfolio import Account
-from ..core.types import AccountSnapshot, Bar, Fill, Order
+from ..core.types import AccountSnapshot, Bar, Fill, Order, Side
 from ..execution.broker import Broker
 from ..risk.base import RiskManager
 from ..strategy.base import Strategy, StrategyContext
@@ -93,6 +93,7 @@ class SessionStats:
     orders: int = 0
     rejected: int = 0
     fills: int = 0
+    carry_charged: float = 0.0  # 累计持仓费（正 = 净支出）
     started_at: datetime | None = None
     finished_at: datetime | None = None
 
@@ -158,6 +159,10 @@ class TradingSession:
         # 几万个点，绩效口径与年化周期数会被彻底带偏。0 表示每次刷新都采样。
         self.equity_sample_seconds = max(0.0, float(equity_sample_seconds))
         self._last_equity_sample_at: datetime | None = None
+        # 持仓费按「实际经过的时间 × 当时名义价值」计提，因此需要记住上一次
+        # 计提的时刻；拿不到成本模型（自定义 Broker）就整体关闭这项。
+        self._carry_model = getattr(broker, "cost_model", None)
+        self._last_carry_at: datetime | None = None
 
     # ------------------------------------------------------------------ #
     def set_frames(self, frames: Mapping[str, pd.DataFrame]) -> None:
@@ -292,6 +297,9 @@ class TradingSession:
         # bar 收线后以收盘价作为最新报价：refresh 期间写入的临时报价到此失效，
         # 避免下一轮刷新之前 price() 还停在上一个 tick 上。
         self.ctx.set_quotes({bar.symbol: bar.close for bar in bars.values()}, moment)
+        # 持仓费：加密永续的资金费率 / 借币费。必须在重估之后、快照之前，
+        # 否则权益曲线里看不到这笔成本。
+        self._accrue_carry(moment)
         snapshot = self.account.snapshot(moment)
         self._last_equity_sample_at = moment
         self.equity_curve.append(snapshot.to_dict())
@@ -372,6 +380,47 @@ class TradingSession:
         if self.recorder is not None:
             self.recorder.record_equity(snapshot)
         return snapshot
+
+    def _accrue_carry(self, moment: datetime) -> float:
+        """按经过的时间计提持仓费，返回本次计提金额（正 = 净支出）。
+
+        三条纪律，缺一条就会算错：
+
+        1. **按时间而不是按 bar**。资金费率是"每 8 小时"结算的，用 bar 数折算
+           会让 1m 回测把一整年的费用压成 1/1440；按秒计提则日线与分钟线同口径。
+        2. **只在 ``step`` 里计提，``refresh`` 绝不碰**。refresh 是秒级的，
+           同一段时间会被计提上千次，成本凭空放大三个数量级。
+        3. **第一步只记时刻不计提**。第一根 bar 没有"之前"，凭空按一根 bar
+           计费等于开跑就收一笔无来由的钱。
+
+        持仓费是零和的：多头付的正是空头收的，符号由
+        :meth:`~quant.execution.cost.CostModel.carry_cost` 决定。
+        """
+        model = self._carry_model
+        last = self._last_carry_at
+        self._last_carry_at = moment
+        if model is None or last is None:
+            return 0.0
+        seconds = (moment - last).total_seconds()
+        if seconds <= 0:  # 时间倒流（replay 重置/时区抖动）：只更新基准
+            return 0.0
+        # 数据有长达数月的空洞时，按空洞计费是对的（钱确实一直被占用），
+        # 但要挡住畸形时间戳带来的天文数字。
+        seconds = min(seconds, 366 * 86_400.0)
+
+        total = 0.0
+        for pos in self.account.positions.values():
+            if pos.is_flat:
+                continue
+            notional = abs(pos.market_value)
+            if notional <= 0:
+                continue
+            side = Side.BUY if pos.quantity > 0 else Side.SELL
+            total += model.carry_cost(side, notional, seconds)
+        if total:
+            self.account.charge_carry(total)
+            self.stats.carry_charged += total
+        return total
 
     def _equity_sample_due(self, moment: datetime) -> bool:
         """refresh 的权益采样是否到期（避免秒级刷新把曲线撑爆）。"""

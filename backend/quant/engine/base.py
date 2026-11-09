@@ -103,6 +103,12 @@ class EngineConfig:
         from ..execution.cost import DEFAULT_SLIPPAGE_BPS, CostModel
 
         overrides = dict(self.cost or {})
+        # 前端表单会把 CostInput 的全部字段 dump 成 dict，未填的字段是 None。
+        # 留着 None 会被 from_dict 当成"显式给了空值"而覆盖掉市场预设。
+        overrides = {k: v for k, v in overrides.items() if v is not None}
+        # 记下"用户真正填了哪些字段"：下面补滑点会用市场预设整包替换
+        # overrides，之后再判"有没有显式给 carry"就已经看不出来了。
+        explicit_keys = set(overrides)
         if "slippage_bps" not in overrides:
             configured: float | None = None
             try:
@@ -117,9 +123,18 @@ class EngineConfig:
             if configured is None:
                 configured = DEFAULT_SLIPPAGE_BPS.get((self.market or "CN").upper(), 5.0)
             if configured > 0:
-                # 只在市场预设之上补一个滑点，其余费率仍用市场默认
+                # 市场预设 + 用户显式字段：整包替换会把用户刚填的
+                # funding_rate_8h=0（"我不要持仓费"）冲掉。
                 base = CostModel.for_market(self.market)
-                overrides = {**base.to_dict(), "slippage_bps": configured}
+                overrides = {**base.to_dict(), **overrides, "slippage_bps": configured}
+        # 持仓费（加密资金费率/借币费）不能被"显式给了 cost 字典"这件事静默关掉。
+        # 用户从界面传费率时通常只改佣金滑点，缺省的 carry 字段若落成 0，
+        # 加密回测就丢掉一年 11% 量级的真实成本 —— 正是这次要修的问题。
+        # 显式传 0 仍然有效（0 不是 None，会进 explicit_keys）。
+        carry_keys = ("funding_rate_8h", "funding_hours", "short_borrow_rate_annual")
+        if overrides and not (explicit_keys & set(carry_keys)):
+            preset = CostModel.for_market(self.market)
+            overrides = {**overrides, **{k: getattr(preset, k) for k in carry_keys}}
         return CostModel.for_market(self.market, overrides or None)
 
     def validate(self) -> None:

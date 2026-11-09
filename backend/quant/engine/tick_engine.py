@@ -127,11 +127,12 @@ class TickBacktestEngine(BaseEngine):
                     curve["symbol"] = symbol
                     curves.append(curve)
                 log.info(
-                    "%s tick 回测完成：%d 个 tick，%d 笔成交，warmup 跳过 %d",
+                    "%s tick 回测完成：%d 个 tick，%d 笔成交，warmup 跳过 %d，持仓费 %.2f",
                     symbol,
                     raw["ticks_processed"],
                     len(raw["fills"]),
                     raw["ticks_skipped_warmup"],
+                    float(raw.get("total_carry") or 0.0),
                 )
 
             self._report(0.85, "合并权益曲线")
@@ -233,6 +234,11 @@ class TickBacktestEngine(BaseEngine):
         tc.fee_rate = float(getattr(cost, "commission_rate", 0.0003) or 0.0003)
         tc.stamp_tax = float(getattr(cost, "stamp_tax", 0.001) or 0.001)
         tc.slippage_bps = float(getattr(cost, "slippage_bps", 0.0) or 0.0)
+        # 持仓费：不透传就等于 tick 通道白送资金费率，与 bar 回测口径不一致
+        tc.funding_rate_8h = float(getattr(cost, "funding_rate_8h", 0.0) or 0.0)
+        tc.funding_hours = float(getattr(cost, "funding_hours", 8.0) or 8.0)
+        tc.short_borrow_rate_annual = float(getattr(cost, "short_borrow_rate_annual", 0.0) or 0.0)
+        tc.carry_days_per_year = float(getattr(cost, "carry_days_per_year", 365.0) or 365.0)
         tc.direction_short = cfg.direction == "short"
         return tc
 

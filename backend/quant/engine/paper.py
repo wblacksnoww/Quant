@@ -53,6 +53,9 @@ class PaperResumeState:
     last_date: date | None = None  # replay：已推进到的交易日；None 表示实时模式
     realized_pnl: float = 0.0
     total_fees: float = 0.0
+    # 持仓费没有对应的成交记录，无法从 trades 反推；必须单独落库，
+    # 否则"停止→继续"会把已经付出的资金费率凭空退回来。
+    total_carry: float = 0.0
     turnover: float = 0.0
     trade_count: int = 0
     trades: list[dict[str, Any]] = field(default_factory=list)  # 用于精确重建现金/持仓
@@ -308,6 +311,11 @@ class PaperEngine(BaseEngine):
                     symbol = str(raw.get("symbol") or "")
                     if symbol and raw.get("last_price"):
                         account.mark_price(symbol, float(raw["last_price"]))
+                # 成交重建只覆盖"成交带来的现金"，持仓费是时间成本、没有成交记录，
+                # 这里单独补回去（并保留累计口径）。
+                if state.total_carry:
+                    account.cash -= float(state.total_carry)
+                    account.total_carry = float(state.total_carry)
                 return
             except Exception:  # noqa: BLE001 - 快照兜底，不阻断继续
                 log.warning("按成交重建纸盘账户失败，改用持仓快照", exc_info=True)
@@ -315,6 +323,7 @@ class PaperEngine(BaseEngine):
         account.cash = float(state.cash)
         account.realized_pnl = float(state.realized_pnl)
         account.total_fees = float(state.total_fees)
+        account.total_carry = float(state.total_carry)
         account.turnover = float(state.turnover)
         account.trade_count = int(state.trade_count)
         for raw in state.positions:

@@ -123,6 +123,8 @@ TickSeriesResult run_tick_backtest_one(const TickSeries& series, const CompiledS
 
   TickAccount acct(cfg.initial_cash);
   SpecState state(spec);
+  // 上一次计提持仓费的时刻（-1 = 尚未计提过，第一个 tick 只记基准）
+  int64_t last_carry_ts = -1;
 
   // 重采样窗口宽度：默认 1 分钟
   const int64_t bar_width = cfg.bar_width_ns > 0 ? cfg.bar_width_ns : 60LL * 1000000000LL;
@@ -157,6 +159,32 @@ TickSeriesResult run_tick_backtest_one(const TickSeries& series, const CompiledS
       last_day = day;
     }
     acct.mark(px);
+
+    // --- 0) 持仓费：与 bar 级同一口径，按 tick 之间的真实时间计提 ---
+    //     tick 间隔通常是秒级，按"每 tick 收一次"会放大成天文数字，
+    //     必须用 ts 差算秒数。
+    if (last_carry_ts >= 0 && (cfg.funding_rate_8h != 0.0 || cfg.short_borrow_rate_annual != 0.0)) {
+      double seconds = static_cast<double>(ts - last_carry_ts) / 1e9;
+      if (seconds > 0.0) {
+        if (seconds > 366.0 * 86400.0) seconds = 366.0 * 86400.0;
+        double notional = std::abs(acct.position) * px;
+        if (notional > 0.0) {
+          bool long_side = acct.position > 0.0;
+          double carry = 0.0;
+          if (cfg.funding_rate_8h != 0.0) {
+            double hours = cfg.funding_hours > 1e-9 ? cfg.funding_hours : 1e-9;
+            double funding = notional * cfg.funding_rate_8h * (seconds / (hours * 3600.0));
+            carry += long_side ? funding : -funding;
+          }
+          if (cfg.short_borrow_rate_annual != 0.0 && !long_side) {
+            double year = std::max(cfg.carry_days_per_year, 1.0) * 86400.0;
+            carry += notional * cfg.short_borrow_rate_annual * (seconds / year);
+          }
+          acct.charge_carry(carry);
+        }
+      }
+    }
+    last_carry_ts = ts;
 
     // --- 1) 撮合：用上一根 bar 产生的信号，在当前 tick 价格上成交 ---
     //    这保证"决策在 t 收盘、成交在 t 之后"，与 bar 级时序纪律一致。
@@ -320,6 +348,7 @@ TickSeriesResult run_tick_backtest_one(const TickSeries& series, const CompiledS
     out.ticks_processed++;
   }
 
+  out.total_carry = acct.total_carry;
   return out;
 }
 

@@ -65,6 +65,12 @@ class CostInput(BaseModel):
     transfer_fee_rate: float = Field(default=1e-5, ge=0, le=0.01)
     slippage_bps: float = Field(default=0.0, ge=0, le=200)
     stamp_both_sides: bool = False
+    # 持仓费（加密）：不填则用市场预设（永续 0.01%/8h），显式给 0 表示不计。
+    # 用 None 而不是 0 作为默认，是因为 0 是"我要关掉它"的有效含义，
+    # 无法与"我没填、请用市场默认"区分。
+    funding_rate_8h: float | None = Field(default=None, ge=-0.01, le=0.01)
+    funding_hours: float | None = Field(default=None, gt=0, le=24)
+    short_borrow_rate_annual: float | None = Field(default=None, ge=0, le=1.0)
 
 
 class RiskRuleInput(BaseModel):

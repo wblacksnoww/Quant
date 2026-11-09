@@ -45,6 +45,7 @@ class Account:
         self.positions: dict[str, Position] = {}
         self.realized_pnl = 0.0
         self.total_fees = 0.0
+        self.total_carry = 0.0
         self.turnover = 0.0
         self.trade_count = 0
         self.short_margin_ratio = float(short_margin_ratio)
@@ -274,6 +275,27 @@ class Account:
         return realized
 
     # ------------------------------------------------------------------ #
+    # 持仓费（carry）
+    # ------------------------------------------------------------------ #
+    def charge_carry(self, amount: float) -> float:
+        """计提一笔持仓费：正数直接从现金扣、负数返现（做空收资金费）。
+
+        为什么直接动现金而不是调 ``avg_cost``：持仓费不是成交成本，
+        改成本价会让"已实现盈亏"把持仓费也算进去，平仓时与手续费混在一起
+        无法归因。现金减少等价地压低权益，绩效指标会自然反映出来。
+
+        允许现金被扣成负数：那正是"持仓费把账户吃穿"的信号。这里不拦，
+        拦了就等于凭空补贴策略；后续买单会因可用资金不足而失败，这与实盘
+        爆仓的行为方向一致。
+        """
+        value = float(amount or 0.0)
+        if value == 0.0:
+            return 0.0
+        self.cash -= value
+        self.total_carry += value
+        return value
+
+    # ------------------------------------------------------------------ #
     # 交易日切换：T+1 解冻
     # ------------------------------------------------------------------ #
     def on_new_session(self) -> None:
@@ -297,6 +319,7 @@ class Account:
             total_fees=self.total_fees,
             position_count=len(self.holding_symbols()),
             gross_exposure=self.gross_exposure(),
+            total_carry=self.total_carry,
         )
 
     def holdings(self) -> Iterable[Position]:
@@ -309,6 +332,7 @@ class Account:
         self.positions.clear()
         self.realized_pnl = 0.0
         self.total_fees = 0.0
+        self.total_carry = 0.0
         self.turnover = 0.0
         self.trade_count = 0
         self._last_prices.clear()

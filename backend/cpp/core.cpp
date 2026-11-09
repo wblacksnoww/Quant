@@ -153,6 +153,24 @@ double CostModel::estimate_buy_cost(double price, double qty) const {
   return value + f.total() + slip;
 }
 
+double CostModel::carry_cost(bool buy, double notional, double seconds) const {
+  // 镜像 Python CostModel.carry_cost：按名义价值 × 实际经过时间计提。
+  // 资金费率是零和的（正费率多头付、空头收），符号写反等于白送 20%/年。
+  double value = std::abs(notional);
+  if (value <= 0.0 || seconds <= 0.0) return 0.0;
+  double cost = 0.0;
+  if (funding_rate_8h != 0.0) {
+    double hours = funding_hours > 1e-9 ? funding_hours : 1e-9;
+    double funding = value * funding_rate_8h * (seconds / (hours * 3600.0));
+    cost += buy ? funding : -funding;
+  }
+  if (short_borrow_rate_annual != 0.0 && !buy) {
+    double year = std::max(carry_days_per_year, 1.0) * 86400.0;
+    cost += value * short_borrow_rate_annual * (seconds / year);
+  }
+  return cost;
+}
+
 CostModel cost_from_dict(const std::map<std::string, double>& d, bool stamp_both_sides) {
   CostModel c;
   c.stamp_both_sides = stamp_both_sides;
@@ -170,6 +188,10 @@ CostModel cost_from_dict(const std::map<std::string, double>& d, bool stamp_both
     c.hk_trading_fee_rate = get("hk_trading_fee_rate", c.hk_trading_fee_rate);
     c.hk_settlement_fee_rate = get("hk_settlement_fee_rate", c.hk_settlement_fee_rate);
     c.hk_settlement_fee_min = get("hk_settlement_fee_min", c.hk_settlement_fee_min);
+    c.funding_rate_8h = get("funding_rate_8h", c.funding_rate_8h);
+    c.funding_hours = get("funding_hours", c.funding_hours);
+    c.short_borrow_rate_annual = get("short_borrow_rate_annual", c.short_borrow_rate_annual);
+    c.carry_days_per_year = get("carry_days_per_year", c.carry_days_per_year);
   }
   return c;
 }
@@ -269,6 +291,11 @@ void Account::freeze(double amount) {
 void Account::unfreeze(double amount) {
   if (amount <= 0) return;
   frozen_cash = std::max(0.0, frozen_cash - amount);
+}
+void Account::charge_carry(double amount) {
+  if (amount == 0.0) return;
+  cash -= amount;
+  total_carry += amount;
 }
 double Account::realized_pnl_for(const std::string& symbol, bool buy, double price, double qty, double fees_total) const {
   // 平仓段才有已实现盈亏（买回平空也算）；与 apply_fill 用同一分解，口径一致

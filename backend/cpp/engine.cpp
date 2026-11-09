@@ -501,6 +501,7 @@ struct Snapshot {
   ClockNs dt_ns;
   double cash, frozen_cash, market_value, total_equity, realized_pnl, unrealized, total_fees;
   int position_count;
+  double total_carry = 0.0;
 };
 
 }  // namespace
@@ -653,6 +654,8 @@ py::dict run_backtest_native(
   size_t done = 0;
   int64_t last_day = -1;
   ClockNs last_ns = eff_data_start_ns;
+  // 上一次计提持仓费的时刻（0 = 尚未计提过，第一根 bar 只记基准不计费）
+  ClockNs last_carry_ns = 0;
   bool has_progress = !progress.is_none();
   auto report = [&](size_t step) {
     if (!has_progress) return;
@@ -717,6 +720,26 @@ py::dict run_backtest_native(
       eng.acct.mark_price(eng.symbols[s], eng.cols[s].close[i]);
     }
 
+    // 1.5) 持仓费（镜像 Python TradingSession._accrue_carry）
+    //      按经过的秒数计提，而不是按 bar 数：1m 与 1d 两条路径口径才一致。
+    //      放在重估之后、快照之前，权益曲线里才看得到这笔成本。
+    if (last_carry_ns != 0) {
+      double seconds = static_cast<double>(moment_ns - last_carry_ns) / 1e9;
+      if (seconds > 0.0) {
+        if (seconds > 366.0 * 86400.0) seconds = 366.0 * 86400.0;
+        double carry = 0.0;
+        for (auto& kv : eng.acct.positions) {
+          const Position& pos = kv.second;
+          if (pos.flat()) continue;
+          double notional = std::abs(pos.market_value());
+          if (notional <= 0.0) continue;
+          carry += eng.broker.matcher.cost.carry_cost(pos.quantity > 0.0, notional, seconds);
+        }
+        if (carry != 0.0) eng.acct.charge_carry(carry);
+      }
+    }
+    last_carry_ns = moment_ns;
+
     // 2) 重估 + 权益快照（与 Python step 顺序一致）
     //    预热段（ts < start_ns）只算指标、不记快照，否则权益曲线会多出前端
     //    看不到的早期点，收益率基准也跟着错位。
@@ -730,6 +753,7 @@ py::dict run_backtest_native(
       snap.realized_pnl = eng.acct.realized_pnl;
       snap.unrealized = eng.acct.unrealized_pnl();
       snap.total_fees = eng.acct.total_fees;
+      snap.total_carry = eng.acct.total_carry;
       snap.position_count = eng.acct.holding_count();
       snapshots.push_back(snap);
     }
@@ -777,6 +801,7 @@ py::dict run_backtest_native(
     d["realized_pnl"] = py_round(s.realized_pnl, 2);
     d["unrealized_pnl"] = py_round(s.unrealized, 2);
     d["total_fees"] = py_round(s.total_fees, 2);
+    d["total_carry"] = py_round(s.total_carry, 2);
     d["total_return"] = py_round(total_return, 6);
     d["cash_ratio"] = py_round(cash_ratio, 6);
     d["position_ratio"] = py_round(1.0 - cash_ratio, 6);

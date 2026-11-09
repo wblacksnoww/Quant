@@ -62,9 +62,19 @@ struct CostModel {
   double hk_settlement_fee_rate = 0.0;
   double hk_settlement_fee_min = 0.0;
 
+  // 持仓费（镜像 Python CostModel 的 carry 字段）。
+  // funding_rate_8h：永续资金费率，正 = 多头付、空头收；
+  // short_borrow_rate_annual：空头借币年化（现货杠杆空，与资金费率二选一）。
+  double funding_rate_8h = 0.0;
+  double funding_hours = 8.0;
+  double short_borrow_rate_annual = 0.0;
+  double carry_days_per_year = 365.0;
+
   double slippage_price(bool buy, double price) const;
   FeeBreakdown fees(bool buy, double price, double qty, double gross) const;
   double estimate_buy_cost(double price, double qty) const;
+  // 一段时间内的净持仓费（正 = 支出，负 = 收入）。与 Python carry_cost 同公式。
+  double carry_cost(bool buy, double notional, double seconds) const;
 };
 
 CostModel cost_from_dict(const std::map<std::string, double>& d, bool stamp_both_sides);
@@ -128,6 +138,8 @@ class Account {
  public:
   double initial_cash = 0.0, cash = 0.0, frozen_cash = 0.0;
   double realized_pnl = 0.0, total_fees = 0.0, turnover = 0.0;
+  // 累计持仓费（加密资金费率/借币费），正 = 净支出。与 total_fees 分开记。
+  double total_carry = 0.0;
   int trade_count = 0;
   std::map<std::string, Position> positions;
   std::unordered_map<std::string, double> last_prices;
@@ -144,6 +156,8 @@ class Account {
   void mark_price(const std::string& symbol, double price);
   void freeze(double amount);
   void unfreeze(double amount);
+  // 计提持仓费：正数从现金扣、负数返现；允许现金转负（费用吃掉账户）。
+  void charge_carry(double amount);
   double realized_pnl_for(const std::string& symbol, bool buy, double price, double qty, double fees) const;
   void apply_fill(const Fill& fill);
   void on_new_session();

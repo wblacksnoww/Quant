@@ -18,6 +18,21 @@ A 股规则依据（2024 年起沪深两市统一口径）：
   交易征费 0.0027%、交易费 0.00565%、结算费 0.002%（最低 2 元）。
 * **虚拟货币**（``CostModel.for_market("CRYPTO")``）：佣金 0.1% **双边**、无最低佣金、
   无印花税与过户费（各家交易所差异大，正式使用请在请求里覆盖）。
+
+**关于持仓费（carry）**
+
+虚拟货币是唯一有显著"拿着就要付钱"成本的市场，本模型用两个独立字段表达，
+按**持仓名义价值 × 实际经过的时间**计提（不是按 bar 数，所以 1m 与 1d 口径一致）：
+
+* ``funding_rate_8h``：永续合约资金费率，每 ``funding_hours`` 小时结算一次。
+  **正费率 = 多头付给空头**，所以多头的持仓费为正（支出）、空头为负（收入）。
+  默认 0.01%/8h ≈ 10.95%/年（BTC 永续的历史基准档）。
+* ``short_borrow_rate_annual``：空头借币年化费率，**只对空头收**。
+  这是"现货杠杆做空"的成本；永续做空付的是资金费率而不是借币费，
+  **两个字段不要同时开**（会重复计费）。默认 0（按永续口径）。
+
+现货只做多、或者不打算计持仓费时，显式传 0 即可。以前这两个字段都不存在，
+加密多空回测只扣了手续费——一年 11% 量级的持仓成本被整体漏掉，结论会明显偏乐观。
 * **场外基金**（``CostModel.for_market("FUND")``）：引擎费用全 0 —— 申赎费在
   基金模块按申赎记录单独记账，不经过本模型。
 
@@ -63,6 +78,15 @@ class CostModel:
     hk_trading_fee_rate: float = 0.0  # 交易费（HKEX）0.00565%
     hk_settlement_fee_rate: float = 0.0  # 结算费（HKSCC）0.002%
     hk_settlement_fee_min: float = 0.0  # 结算费最低收费（2 港元）
+
+    # --- 持仓费（carry）：只有虚拟货币有显著量级 ----------------------- #
+    # 永续资金费率，每 funding_hours 小时结算一次；正 = 多头付、空头收。
+    funding_rate_8h: float = 0.0
+    funding_hours: float = 8.0
+    # 空头借币年化（现货杠杆空）。与资金费率二选一，同时开会重复计费。
+    short_borrow_rate_annual: float = 0.0
+    # 年化天数：加密 365 天连续交易，不做交易日折算
+    carry_days_per_year: float = 365.0
 
     # ------------------------------------------------------------------ #
     def _slippage_rate(self) -> float:
@@ -133,6 +157,40 @@ class CostModel:
             return 0.0
         return abs(self.slippage_price(side, price) - price) * abs(quantity)
 
+    # ------------------------------------------------------------------ #
+    # 持仓费（carry）
+    # ------------------------------------------------------------------ #
+    def carry_cost(self, side: Side, notional: float, seconds: float) -> float:
+        """一段时间内某方向持仓的**净**持仓成本，正 = 支出，负 = 收入。
+
+        参数用「名义价值 + 经过的秒数」而不是「价格 + 数量 + bar 数」：
+
+        * 名义价值按**当时市价**取，持仓涨了就该多付，跌了少付；
+        * 秒数让日线与分钟线口径一致 —— 用 bar 数折算的话，1m 回测会
+          按"每天一根"计费，把一整年的持仓费压成 1/1440。
+
+        资金费率是零和的：同一时刻多头付的正是空头收的。所以做空在
+        正费率环境里是**收租**（``funding_rate_8h > 0`` 时返回负数）。
+        这个符号很容易写反 —— 写反等于给多空双方都发钱，回测凭空多出
+        20%/年，因此 :func:`tests.test_carry` 专门盯死符号。
+        """
+        value = abs(float(notional or 0.0))
+        if value <= 0.0 or seconds <= 0.0:
+            return 0.0
+        cost = 0.0
+        if self.funding_rate_8h:
+            hours = max(self.funding_hours, 1e-9)
+            funding = value * self.funding_rate_8h * (seconds / (hours * 3600.0))
+            cost += funding if side is Side.BUY else -funding
+        if self.short_borrow_rate_annual and side is Side.SELL:
+            year = max(self.carry_days_per_year, 1.0) * 86_400.0
+            cost += value * self.short_borrow_rate_annual * (seconds / year)
+        return cost
+
+    def carry_rate_daily(self, side: Side) -> float:
+        """某方向的日费率（占名义价值），用于日志与结果里的口径说明。"""
+        return self.carry_cost(side, 1.0, 86_400.0)
+
     def max_affordable_quantity(self, cash: float, price: float, lot_size: int = 100) -> float:
         """在给定现金和价格下可买入的最大数量。
 
@@ -168,6 +226,10 @@ class CostModel:
             "hk_trading_fee_rate": self.hk_trading_fee_rate,
             "hk_settlement_fee_rate": self.hk_settlement_fee_rate,
             "hk_settlement_fee_min": self.hk_settlement_fee_min,
+            "funding_rate_8h": self.funding_rate_8h,
+            "funding_hours": self.funding_hours,
+            "short_borrow_rate_annual": self.short_borrow_rate_annual,
+            "carry_days_per_year": self.carry_days_per_year,
         }
 
     @classmethod
@@ -216,6 +278,14 @@ class CostModel:
                 stamp_tax_rate=0.0,
                 transfer_fee_rate=0.0,
                 slippage_bps=DEFAULT_SLIPPAGE_BPS["CRYPTO"],
+                # 永续资金费率基准档 0.01%/8h ≈ 10.95%/年：
+                # 这是 BTC/ETH 永续最常见的结算费率，忽略它等于给多头
+                # 白送一年 11% 的收益（也正是本模型此前缺的那一块）。
+                funding_rate_8h=1e-4,
+                funding_hours=8.0,
+                # 永续做空付资金费率而不是借币费；现货杠杆空改设
+                # short_borrow_rate_annual=0.10 并把 funding_rate_8h 置 0。
+                short_borrow_rate_annual=0.0,
             ),
             # 场外基金不经引擎撮合；这里给全 0 预设避免静默回退到 A 股费率
             "FUND": cls(
@@ -240,6 +310,8 @@ class CostModel:
             and self.hk_txn_levy_rate <= 0
             and self.hk_trading_fee_rate <= 0
             and self.hk_settlement_fee_rate <= 0
+            and self.funding_rate_8h == 0
+            and self.short_borrow_rate_annual <= 0
         )
 
     @property

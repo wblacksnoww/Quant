@@ -491,6 +491,10 @@ class AccountSnapshot:
     total_fees: float = 0.0
     position_count: int = 0
     gross_exposure: float = 0.0  # Σ|持仓市值|，空头记正数（总敞口）
+    # 累计持仓费（加密资金费率/借币费）。正 = 净支出，负 = 净收入。
+    # 与 total_fees 分开记：它不产生成交，但同样吃权益，混进手续费会让
+    # "这笔策略换手太高"与"这个策略一直被资金费率拖累"两件事分不清。
+    total_carry: float = 0.0
 
     @property
     def total_return(self) -> float:
@@ -528,6 +532,7 @@ class AccountSnapshot:
             "position_ratio": _round(self.position_ratio, 6),
             "gross_exposure": _round(self.gross_exposure, 2),
             "position_count": self.position_count,
+            "total_carry": _round(self.total_carry, 2),
         }
 
 

@@ -80,6 +80,8 @@ struct TickAccount {
   double last_price = 0.0;
   double realized_pnl = 0.0;
   double total_fees = 0.0;
+  // 累计持仓费（加密资金费率/借币费），正 = 净支出
+  double total_carry = 0.0;
   int64_t last_buy_day = -1;  // 最近一次买入的"日"编号，用于 T+1
 
   explicit TickAccount(double c) : initial_cash(c), cash(c) {}
@@ -95,6 +97,13 @@ struct TickAccount {
 
   void apply_buy(double qty, double price, double fee, int64_t day);
   void apply_sell(double qty, double price, double fee);
+
+  // 计提持仓费：正数扣现金、负数返现（做空收资金费）。
+  void charge_carry(double amount) {
+    if (amount == 0.0) return;
+    cash -= amount;
+    total_carry += amount;
+  }
 };
 
 // 单只标的的 tick 回测结果。
@@ -107,6 +116,7 @@ struct TickSeriesResult {
   std::vector<double> snap_price;
   size_t ticks_processed = 0;
   size_t ticks_skipped_warmup = 0;
+  double total_carry = 0.0;  // 累计持仓费（正 = 净支出）
 };
 
 // tick 回测配置。
@@ -123,6 +133,12 @@ struct TickConfig {
   double stop_loss = 0.0;
   double take_profit = 0.0;
   double slippage_bps = 0.0;
+  // 持仓费（加密）：与 CostModel 同名同义。tick 通道自己算账，
+  // 不接这几个字段就会出现"bar 回测扣了资金费率、tick 回测没扣"的静默不一致。
+  double funding_rate_8h = 0.0;
+  double funding_hours = 8.0;
+  double short_borrow_rate_annual = 0.0;
+  double carry_days_per_year = 365.0;
   // direction=short：入场信号卖出开空、退出信号买入平空（仅可做空市场 CRYPTO/US/HK）。
   // TickAccount 的 position 允许为负，equity = cash + position*last_price 自动成立。
   bool direction_short = false;

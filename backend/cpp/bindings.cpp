@@ -108,6 +108,10 @@ PYBIND11_MODULE(_core, m) {
       .def_readwrite("stop_loss", &TickConfig::stop_loss)
       .def_readwrite("take_profit", &TickConfig::take_profit)
       .def_readwrite("slippage_bps", &TickConfig::slippage_bps)
+      .def_readwrite("funding_rate_8h", &TickConfig::funding_rate_8h)
+      .def_readwrite("funding_hours", &TickConfig::funding_hours)
+      .def_readwrite("short_borrow_rate_annual", &TickConfig::short_borrow_rate_annual)
+      .def_readwrite("carry_days_per_year", &TickConfig::carry_days_per_year)
       .def_readwrite("direction_short", &TickConfig::direction_short);
 
   m.def(
@@ -155,6 +159,7 @@ PYBIND11_MODULE(_core, m) {
         out["equity_curve"] = curve;
         out["ticks_processed"] = r.ticks_processed;
         out["ticks_skipped_warmup"] = r.ticks_skipped_warmup;
+        out["total_carry"] = r.total_carry;
         return out;
       },
       "tick 级回测（单标的）：策略以 spec 表达，整段在 C++ 内跑完", py::arg("spec"),
