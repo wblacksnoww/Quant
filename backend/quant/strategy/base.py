@@ -156,6 +156,9 @@ class StrategyContext:
         self._frames: dict[str, pd.DataFrame] = dict(frames)
         self._index: dict[str, int] = {}
         self._current_dt: datetime | None = None
+        # 实时报价（刷新链路写入）：symbol -> (price, 报价时刻)。
+        # price() 优先读它，见该方法注释。
+        self._quotes: dict[str, tuple[float, datetime]] = {}
         self._news = news
         # "short" 时 submit 会把订单方向翻转（买变卖、卖变买），
         # 策略代码完全无感 —— 同一套双均线逻辑，direction 一换就是做空策略。
@@ -243,10 +246,43 @@ class StrategyContext:
         )
 
     def price(self, symbol: str) -> float:
+        """当前价：优先实时报价，其次当根 bar 收盘，最后用账户最后一次已知价。
+
+        刷新链路（``TradingSession.refresh``）会把最新 tick 写进 ``_quotes``。
+        此时 ``history()`` 最后一根还是**未定型**的活 bar，它的 close 可能比
+        真实报价旧；策略估值、下单、止损判断都应该用"此刻的价"，
+        而不是"上一根 bar 的价"。
+        """
+        hit = self._quotes.get(symbol)
+        if hit is not None and hit[0] > 0:
+            return hit[0]
         bar = self.bar(symbol)
         if bar is not None and bar.close > 0:
             return bar.close
         return self.account.last_price(symbol)
+
+    def set_quote(self, symbol: str, price: float, moment: datetime | None = None) -> None:
+        """记录一次实时报价。非正数（数据源占位）直接忽略，不覆盖有效价。"""
+        if price and price > 0:
+            self._quotes[symbol] = (float(price), moment or self.now)
+
+    def set_quotes(self, prices: Mapping[str, float], moment: datetime | None = None) -> None:
+        for symbol, price in prices.items():
+            self.set_quote(symbol, price, moment)
+
+    def latest_quote(self, symbol: str) -> tuple[float, datetime] | None:
+        """最新报价及其时刻；没有实时报价时返回 None（回测常态）。"""
+        return self._quotes.get(symbol)
+
+    def quote_age(self, symbol: str) -> float | None:
+        """报价距现在多少秒。策略可据此判断行情是否卡死、要不要暂停决策。"""
+        hit = self._quotes.get(symbol)
+        if hit is None:
+            return None
+        try:
+            return max(0.0, (self.now - hit[1]).total_seconds())
+        except TypeError:  # aware / naive 混用时不猜，交给调用方
+            return None
 
     def symbols(self) -> list[str]:
         return list(self._frames)
@@ -289,6 +325,37 @@ class StrategyContext:
             window=window,
             half_life_hours=half_life_hours,
         )
+
+    def decision_snapshot(
+        self,
+        symbol: str,
+        *,
+        window: str = "1h",
+        half_life_hours: float = 24.0,
+    ) -> dict[str, Any]:
+        """把「此刻的价 + 此刻可见的新闻」绑定成一份可审计快照。
+
+        这是"对新闻还要当时的价格"的落地形式：新闻按 PIT 只取 ``as_of=self.now``
+        之前已公开的部分，价格取同一时刻的实时报价，两者共用同一个 ``ts``。
+        事后可以回答"当时到底看到了什么、按什么价做的决定"，而不是拿收盘价
+        去反推——那正是未来函数最常发生的地方。
+
+        策略可把它写进日志或随订单 tag 落库；刷新频率很高时建议只在
+        **产生动作**的那一刻调用，避免日志爆炸。
+        """
+        factor = self.news_factor(symbol, window, half_life_hours)
+        age = self.quote_age(symbol)
+        return {
+            "ts": self.now.isoformat(),
+            "symbol": symbol,
+            "price": self.price(symbol),
+            "quote_age_seconds": None if age is None else round(age, 3),
+            "news_window": window,
+            "news_sentiment": round(factor.sentiment, 6),
+            "news_confidence": round(factor.confidence, 6),
+            "news_policy_risk": round(factor.policy_risk, 6),
+            "news_event_count": factor.event_count,
+        }
 
     # -- 账户 -------------------------------------------------------------- #
     @property
@@ -442,6 +509,22 @@ class Strategy(ABC):
         """可选：一次拿到当天全部标的的 bar（多标的策略用这个更自然）。"""
         for bar in bars.values():
             self.on_bar(bar)
+
+    def on_refresh(self, bars: Mapping[str, Bar]) -> None:
+        """两根 bar 之间的高频刷新（实盘/纸盘专用，回测不走这里）。
+
+        默认转调 :meth:`on_bars`：现有策略无需任何改动，就能在秒级刷新下
+        重新计算指标与止损，而不必等到 bar 收线才反应。
+
+        **刷新不会因此多成交**：撮合只发生在 :meth:`TradingSession.step`
+        （bar 收线）那一刻，刷新只是让策略"更早看到、更早决策"。要精细控制
+        的策略（比如只在新闻变化时才动作）可以覆盖本方法，用
+        ``ctx.decision_snapshot()`` 判断新闻是否真的变了。
+
+        回测没有 bar 内刷新的概念，所以同参数的实盘可能比回测**更早**止损或
+        更早入场 —— 这是实时能力的必然代价，不是不一致 bug。
+        """
+        self.on_bars(bars)
 
     def on_order(self, order: Order) -> None:  # noqa: B027
         """订单状态变化（含被拒）。"""

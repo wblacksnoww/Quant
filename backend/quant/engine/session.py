@@ -48,8 +48,15 @@ class RunRecorderProtocol(Protocol):
 log = logging.getLogger(__name__)
 
 
-def bar_from_frame(frame: pd.DataFrame, index: int, symbol: str) -> Bar:
-    """从标准化 DataFrame 的第 ``index`` 行构造 Bar。"""
+def bar_from_frame(frame: pd.DataFrame, index: int, symbol: str, *, freq: str = "1d") -> Bar:
+    """从标准化 DataFrame 的第 ``index`` 行构造 Bar。
+
+    ``freq`` 必须由调用方按实际周期传入，它不是装饰性字段：
+    :mod:`quant.strategy.custom` 的 ``_bar_moment()`` 靠它判断时间戳该按
+    「日线收盘」还是「分钟原样」解释，新闻 PIT 与事件窗口都依赖这个判断。
+    早前这里固定不传，分钟级 bar 被当成日线，新闻因子的 ``as_of`` 会整体
+    漂移到当天 00:00 —— 静默错，不报错，只是策略再也看不见当天的新闻。
+    """
     row = frame.iloc[index]
     prev_close = row.get("prev_close")
     limit_up = row.get("limit_up")
@@ -66,6 +73,7 @@ def bar_from_frame(frame: pd.DataFrame, index: int, symbol: str) -> Bar:
         prev_close=_opt(prev_close),
         limit_up=_opt(limit_up),
         limit_down=_opt(limit_down),
+        freq=freq,
     )
 
 
@@ -81,6 +89,7 @@ def _opt(value: Any) -> float | None:
 @dataclass
 class SessionStats:
     steps: int = 0
+    refreshes: int = 0
     orders: int = 0
     rejected: int = 0
     fills: int = 0
@@ -109,6 +118,7 @@ class TradingSession:
         direction: str = "long",
         event_calendar: Any = None,
         bar_interval: str = "1d",
+        equity_sample_seconds: float = 60.0,
     ) -> None:
         self.account = account
         self.broker = broker
@@ -144,6 +154,10 @@ class TradingSession:
         self._order_states: dict[str, str] = {}
         self._warmup_snapshot: tuple[int, dict[str, str]] | None = None
         self._pending_switch: tuple[type[Strategy], dict[str, Any], bool] | None = None
+        # 权益曲线采样间隔（秒）：refresh 是秒级的，若每次都 append，跑一天就有
+        # 几万个点，绩效口径与年化周期数会被彻底带偏。0 表示每次刷新都采样。
+        self.equity_sample_seconds = max(0.0, float(equity_sample_seconds))
+        self._last_equity_sample_at: datetime | None = None
 
     # ------------------------------------------------------------------ #
     def set_frames(self, frames: Mapping[str, pd.DataFrame]) -> None:
@@ -275,7 +289,11 @@ class TradingSession:
         # 2) 收盘重估 + 权益快照
         for bar in bars.values():
             self.account.mark_price(bar.symbol, bar.close)
+        # bar 收线后以收盘价作为最新报价：refresh 期间写入的临时报价到此失效，
+        # 避免下一轮刷新之前 price() 还停在上一个 tick 上。
+        self.ctx.set_quotes({bar.symbol: bar.close for bar in bars.values()}, moment)
         snapshot = self.account.snapshot(moment)
+        self._last_equity_sample_at = moment
         self.equity_curve.append(snapshot.to_dict())
         self.bus.emit_account(snapshot, source=self.strategy.strategy_id)
 
@@ -298,6 +316,73 @@ class TradingSession:
         if self.recorder is not None:
             self.recorder.record_equity(snapshot)
         return snapshot
+
+    def refresh(
+        self,
+        moment: datetime,
+        bars: Mapping[str, Bar],
+        indexes: Mapping[str, int] | None = None,
+    ) -> AccountSnapshot | None:
+        """高频刷新：让策略看到"此刻"，但不产生新的撮合。
+
+        与 :meth:`step` 的分工，就是「刷新很快 ≠ 每次都要成交」的实现：
+
+        * :meth:`step` —— bar 收线时调用一次：撮合已挂单、记权益、跑完整决策、日终清理；
+        * ``refresh`` —— 两根 bar 之间可按秒调用任意次：只更新报价与指标视图，
+          触发策略的 :meth:`~quant.strategy.base.Strategy.on_refresh`。
+
+        刻意**不做**三件事，它们正是"每刷一次就成交一次"的来源：
+
+        1. 不调 ``broker.on_bar()`` —— 否则同一根活 bar 被反复撮合；而且活 bar 的
+           high/low 还在随刷新扩张，限价单会在"之后才出现"的价格上成交；
+        2. 不无条件 ``append`` 权益曲线（按 ``equity_sample_seconds`` 节流）——
+           否则 1 秒一个点，跑一天就是几万个点，年化周期数完全失真；
+        3. 不做日终清理、不全表扫订单 —— 那些是 O(订单数) 的活，只该在 bar 边界做。
+
+        刷新中策略**仍然可以下单**：市价单按此刻报价立即成交（纸盘
+        ``match_on_submit=True``），这是真实时序；此刻挂出的限价单要等下一个
+        bar 收线才可能成交。
+        """
+        # 预热阶段不刷新：指标还没热，刷出来的信号没有意义，还白耗 CPU
+        if self.ctx.warmup:
+            return None
+        self.stats.refreshes += 1
+        self._apply_pending_switch()
+        setter = getattr(self.clock, "set", None)
+        if callable(setter):
+            setter(moment)
+        # 不传 indexes 时只推进时间、不动游标：策略仍在最后一根 bar 上算指标
+        self.ctx.seek_all(indexes or {}, moment)
+
+        updater = getattr(self.broker, "update_bar", None)
+        for bar in bars.values():
+            if callable(updater):
+                updater(bar)
+            else:
+                self.account.mark_price(bar.symbol, bar.close)
+            self.ctx.set_quote(bar.symbol, bar.close, moment)
+
+        self.strategy.on_refresh(bars)
+
+        if not self._equity_sample_due(moment):
+            return None
+        snapshot = self.account.snapshot(moment)
+        self.equity_curve.append(snapshot.to_dict())
+        self.bus.emit_account(snapshot, source=self.strategy.strategy_id)
+        if self.recorder is not None:
+            self.recorder.record_equity(snapshot)
+        return snapshot
+
+    def _equity_sample_due(self, moment: datetime) -> bool:
+        """refresh 的权益采样是否到期（避免秒级刷新把曲线撑爆）。"""
+        if self.equity_sample_seconds <= 0:
+            self._last_equity_sample_at = moment
+            return True
+        last = self._last_equity_sample_at
+        if last is None or (moment - last).total_seconds() >= self.equity_sample_seconds:
+            self._last_equity_sample_at = moment
+            return True
+        return False
 
     def finish(self) -> None:
         self.stats.finished_at = datetime.now()

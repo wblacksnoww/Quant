@@ -339,16 +339,22 @@ def test_graph_spec_accepts_news_data_node():
 
 
 def test_news_dual_ma_refuses_python_path(context):
-    """native 不可用时必须显式失败，而不是 finished + 0 成交。
+    """native 不可用时不再"拒绝"—— 补齐 Python 腿后应正常跑完。
 
-    这条测试守的是一个真实事故模式：``NewsDualMaStrategy`` 只负责把参数翻成
-    spec，信号求值全在 C++。早期版本没有覆盖 ``on_bar``，于是继承了基类的空
-    实现 —— 一旦 ``quant._core`` 不可用（ABI 不匹配 / 未编译），回测会走
-    Python 撮合路径，跑完一笔不交易，产出 ``status=finished`` 与
-    ``trade_count=0``。
+    这条测试守的是一个真实事故模式：``NewsDualMaStrategy`` 早期只把参数翻成
+    spec，信号求值全在 C++，且没有覆盖 ``on_bar``，于是继承了基类的空实现 ——
+    一旦 ``quant._core`` 不可用（ABI 不匹配 / 未编译），回测会走 Python 撮合
+    路径，跑完一笔不交易，产出 ``status=finished`` 与 ``trade_count=0``。
+    用户无法区分"没有信号"和"引擎根本没算"，这比崩溃更危险。
 
-    用户看到的结果和"该区间确实没有信号"完全一样，无法区分。这比直接崩溃
-    危险得多，所以策略必须主动拒绝。
+    当时的处置是让策略主动拒绝。但那样纸盘/实盘（纯 Python 链路）就完全不能
+    用新闻策略 —— 一启动就崩。2026-11-09 改为补 Python 腿，因此这里的要求从
+    "必须 failed"改为"必须真的跑起来，且不能退化成静默 0 单"：
+
+    * 状态必须是 finished（不再以"需要 C++"失败）；
+    * 真正参与交易的能力由
+      ``tests/test_realtime_refresh.py::test_news_dual_ma_python_leg_places_order_instead_of_raising``
+      用确定的金叉行情锁死。
     """
     import quant.core_native as core_native
 
@@ -363,8 +369,8 @@ def test_news_dual_ma_refuses_python_path(context):
     finally:
         core_native.HAS_NATIVE = original
 
-    assert result.status == "failed", "无 Python 腿的策略不该在 native 缺失时'成功'跑完"
-    assert "C++" in (result.error or ""), f"错误信息应指明需要 C++，实际：{result.error}"
+    assert result.status == "finished", f"有 Python 腿后应能跑完，实际 {result.status}"
+    assert result.error is None, f"不应再以'需要 C++'失败：{result.error}"
 
 
 # --------------------------------------------------------------------------- #

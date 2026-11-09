@@ -35,7 +35,7 @@ from ..risk.base import RiskManager
 from ..strategy.base import Strategy
 from ..strategy.registry import get_strategy
 from .base import BaseEngine, EngineConfig, EngineResult
-from .live_frames import append_today_row, update_today_row
+from .live_frames import append_today_row, pull_minute_window, update_today_row, upsert_bucket_row
 from .session import TradingSession, bar_from_frame
 
 log = logging.getLogger(__name__)
@@ -62,6 +62,9 @@ class PaperResumeState:
 class PaperOptions:
     mode: str = "replay"  # live | replay
     poll_interval: float = 5.0  # live 模式轮询秒数
+    # 分钟级同一根 bar 内的刷新间隔（秒）。与 poll_interval 分开：日线模式把
+    # 轮询调快只会撑大权益曲线，分钟级才需要秒级刷新。
+    refresh_interval: float = 1.0
     replay_days: int = 120  # replay 模式回放最近多少个交易日
     replay_interval: float = 0.35  # replay 模式每根 bar 间隔秒数
     respect_market_hours: bool = True
@@ -269,6 +272,9 @@ class PaperEngine(BaseEngine):
             auto_end_of_day=self.options.mode == "replay",
             news=self.news,
             direction=cfg.direction,
+            # 必须显式传：StrategyContext 靠它判断 bar 时间戳按日线还是分钟解释。
+            # 漏传会恒为 1d，分钟级的新闻 PIT 与事件窗口会静默漂移。
+            bar_interval=cfg.bar_interval,
         )
 
     def _restore_account(self, account: Account) -> None:
@@ -367,7 +373,11 @@ class PaperEngine(BaseEngine):
                     i = stamp_maps[symbol].get(day)
                     if i is None:
                         continue
-                    bars[symbol] = bar_from_frame(frames[symbol], i, symbol)
+                    # 分钟回放必须带 freq：否则策略侧按日线解释时间戳，
+                    # 新闻 PIT 与事件窗口会整体漂移到当天 00:00。
+                    bars[symbol] = bar_from_frame(
+                        frames[symbol], i, symbol, freq=self.config.bar_interval
+                    )
                     indexes[symbol] = i
                 moment = pd.Timestamp(day).to_pydatetime().replace(tzinfo=CN_TZ)
             else:
@@ -392,8 +402,12 @@ class PaperEngine(BaseEngine):
         symbols = list(frames)
         live_frames: dict[str, pd.DataFrame] = {s: frames[s].copy() for s in symbols}
         current_day: date | None = None
-        interval = max(1.0, self.options.poll_interval)
         minute = self.config.bar_interval != "1d"
+        # 分钟级用更细的刷新间隔：决策要快，成交仍然只在 bar 收线发生
+        interval = max(
+            0.2,
+            float(self.options.refresh_interval) if minute else float(self.options.poll_interval),
+        )
 
         while not self.cancelled:
             self._wait_if_paused()
@@ -413,72 +427,42 @@ class PaperEngine(BaseEngine):
                 self.bus.emit_log("实时行情不可用，使用最近收盘价模拟", level="warning", source="paper")
 
             if minute:
-                # 分钟级：整分钟对齐；新的一分钟到来时，把上一分钟定格成
-                # 完整 bar 追加进历史窗口，然后以实时价开启新的活 bar。
-                # 价格 REST 拉取跟随 poll_interval（快照 TTL 内复用）。
-                minute_bucket = now.replace(second=0, microsecond=0)
-                if now.minute != getattr(self, "_last_minute", None):
-                    self._last_minute = now.minute
-                    try:
-                        window_end = now.replace(tzinfo=None)
-                        window_start = window_end - timedelta(minutes=90)
-                        for symbol in symbols:
-                            fresh = self.data.minute_bars(
-                                symbol,
-                                window_start,
-                                window_end,
-                                freq=self.config.bar_interval,
-                                refresh=True,
-                            )
-                            if fresh is not None and len(fresh):
-                                live_frames[symbol] = fresh.reset_index(drop=True)
-                    except Exception as exc:  # noqa: BLE001
-                        log.warning("分钟窗口刷新失败（沿用本地累计）: %s", exc)
+                # 分钟级：整分钟对齐。
+                # 新桶 → step：上一分钟已定型，撮合一次、记权益、跨日撤单；
+                # 同桶 → refresh：只刷新报价与策略视图，不再撮合。
+                #
+                # 早前是"每轮都 step"，一根活 bar 会被撮合 60/poll_interval 次，
+                # 而活 bar 的 high/low 还在随刷新扩张 —— 限价单会在"之后才出现"
+                # 的价格上成交，这是隐性未来函数。
+                bucket = pd.Timestamp(now.replace(second=0, microsecond=0, tzinfo=None))
+                new_bucket = bucket != getattr(self, "_last_bucket", None)
+                if new_bucket:
+                    self._last_bucket = bucket
+                    # 把已收线的桶换成交易所正式分钟线（活 bar 的 open/volume 是拼的）
+                    pull_minute_window(self.data, live_frames, now, freq=self.config.bar_interval)
                     session.set_frames(live_frames)
 
                 bars: dict[str, Bar] = {}
                 indexes: dict[str, int] = {}
-                bucket = pd.Timestamp(minute_bucket.replace(tzinfo=None))
                 for symbol in symbols:
                     price = prices.get(symbol)
                     if not price:
                         continue
-                    df = live_frames[symbol]
-                    if len(df) and df["date"].iloc[-1] == bucket:
-                        # 同一分钟桶：更新活 bar 的 close/high/low
-                        last = df.index[-1]
-                        df.at[last, "close"] = float(price)
-                        df.at[last, "high"] = max(float(df.at[last, "high"]), float(price))
-                        df.at[last, "low"] = min(float(df.at[last, "low"]), float(price))
-                    else:
-                        # 新的一分钟：追加活 bar（volume/amount 由交易所分钟线刷新时补齐）
-                        df = pd.concat(
-                            [
-                                df,
-                                pd.DataFrame(
-                                    [
-                                        {
-                                            "date": bucket,
-                                            "open": float(price),
-                                            "high": float(price),
-                                            "low": float(price),
-                                            "close": float(price),
-                                            "volume": 0.0,
-                                            "amount": 0.0,
-                                        }
-                                    ]
-                                ),
-                            ],
-                            ignore_index=True,
-                        )
-                    live_frames[symbol] = df
-                    i = len(df) - 1
-                    bars[symbol] = bar_from_frame(df, i, symbol)
+                    live_frames[symbol] = upsert_bucket_row(
+                        live_frames[symbol], bucket, float(price)
+                    )
+                    i = len(live_frames[symbol]) - 1
+                    bars[symbol] = bar_from_frame(
+                        live_frames[symbol], i, symbol, freq=self.config.bar_interval
+                    )
                     indexes[symbol] = i
 
                 if bars:
                     session.set_frames(live_frames)
-                    session.step(now, bars, indexes)
+                    if new_bucket:
+                        session.step(now, bars, indexes)
+                    else:
+                        session.refresh(now, bars, indexes)
                     self.last_prices = {s: b.close for s, b in bars.items()}
                     if self.recorder is not None:
                         self.recorder.touch()
@@ -552,7 +536,7 @@ class PaperEngine(BaseEngine):
 
     # ------------------------------------------------------------------ #
     def _fill_result(self, result: EngineResult, session: TradingSession) -> None:
-        from ..metrics.performance import average_exposure, compute
+        from ..metrics.performance import average_exposure, compute, infer_periods_per_year
 
         curve = pd.DataFrame(session.equity_curve)
         if len(curve):
@@ -563,6 +547,7 @@ class PaperEngine(BaseEngine):
                 initial_equity=self.config.initial_cash,
                 rf_annual=self.config.risk_free_rate,
                 exposure=average_exposure(curve),
+                periods=infer_periods_per_year(equity, self.config.market, self.config.bar_interval),
             )
         result.equity_curve = session.equity_curve
         result.trades = [t.to_dict() for t in session.fills]

@@ -21,10 +21,14 @@ from __future__ import annotations
 
 from typing import Any
 
+import pandas as pd
+
 from ...core.types import Bar
 from ..base import ParamSpec, Strategy
 from ..builtin.dual_ma import DualMaStrategy
 from ..custom_fields import news_field
+from ..exits import ExitDecision, ExitReason
+from ..indicators import crossover, sma
 from ..registry import register_strategy
 
 STRATEGY_ID = "news_dual_ma"
@@ -42,6 +46,8 @@ def build_spec(
     min_sentiment: float = -1.0,
     max_policy_risk: float = 1.0,
     require_news: bool = False,
+    exit_policy_risk: float = 1.0,
+    exit_sentiment: float = -1.0,
 ) -> dict[str, Any]:
     """把策略参数翻译成 spec v1（C++ 可直接编译的那种）。
 
@@ -96,12 +102,35 @@ def build_spec(
             }
         )
 
+    # 出场条件：死叉为主；政策风险/情绪转负是"必须走"的硬约束。
+    # 这两个参数早前在 ParamSpec 里有、spec 里却没用，等于界面上调了不生效。
+    # 默认阈值（1.0 / -1.0）下不添加条件，既有回测基线逐点不变。
+    exit_conds: list[dict[str, Any]] = [
+        {"type": "cross_below", "left": sma_fast, "right": sma_slow},
+    ]
+    if float(exit_policy_risk) < 1.0:
+        exit_conds.append(
+            {
+                "type": "gte",
+                "left": {"kind": "field", "field": policy_field},
+                "right": {"kind": "const", "value": float(exit_policy_risk)},
+            }
+        )
+    if float(exit_sentiment) > -1.0:
+        exit_conds.append(
+            {
+                "type": "lte",
+                "left": {"kind": "field", "field": sentiment_field},
+                "right": {"kind": "const", "value": float(exit_sentiment)},
+            }
+        )
+
     return {
         "version": 1,
         "description": f"双均线 {fast}/{slow} + 新闻过滤（{news_window}）",
         "category": "trend",
         "entry": entry,
-        "exit": [{"type": "cross_below", "left": sma_fast, "right": sma_slow}],
+        "exit": exit_conds,
         "position_pct": float(position_pct),
         "stop_loss": float(stop_loss),
         "take_profit": float(take_profit),
@@ -157,30 +186,109 @@ class NewsDualMaStrategy(Strategy):
             min_sentiment=float(self.params["min_sentiment"]),
             max_policy_risk=float(self.params["max_policy_risk"]),
             require_news=bool(self.params["require_news"]),
+            # 与 Python 腿的出场规则保持同一套阈值，避免"回测不触发、实盘触发"
+            exit_policy_risk=float(self.params["exit_policy_risk"]),
+            exit_sentiment=float(self.params["exit_sentiment"]),
         )
 
     def on_bar(self, bar: Bar) -> None:
-        """本策略没有 Python 信号腿 —— 显式拒绝，而不是静默不交易。
+        """Python 信号腿（纸盘 / 实盘用）。
 
-        早期实现只构造 spec 不覆盖 ``on_bar``，于是基类的空实现被继承：当
-        ``quant._core`` 不可用（ABI 不匹配 / 未编译）时，回测会走 Python 路径，
-        而这个策略一笔都不会下单，最终产出 ``status=finished`` + 0 成交。
-        用户看到的是一个"该区间没有信号"的正常结果 —— 实际上引擎根本没算。
+        回测里这个策略交给 C++ spec 求值（见 ``NATIVE_STRATEGIES``），走不到
+        这里；但纸盘/实盘是以 ``TradingSession`` 为核心的 Python 增量链路。
+        早期实现在这里直接抛 ``NotImplementedError``，等于"新闻策略永远不能
+        实盘"—— 一启动就崩，用户只会以为新闻数据坏了。
 
-        这种"看起来成功"的失败比直接崩溃危险得多，所以这里主动抛错。
-        与 ``custom_rule``（``strategy/custom.py`` 构造时即校验）保持同一语义。
+        这里按 :func:`build_spec` 的同一套条件逐条实现，并补上 spec 里漏掉的
+        两条**出场**规则（政策风险、情绪转负），保证两条执行路径语义一致。
+
+        价格一律走 ``self.price()``：刷新链路下它返回的是"此刻的实时价"，
+        而不是未定型活 bar 的 close。新闻因子与价格共用同一个 ``ctx.now``，
+        这就是"对新闻还要当时的价格"。
         """
-        from ...core_native import HAS_NATIVE, NATIVE_ERROR
+        frame = self.history(bar.symbol)
+        need = int(self.params["slow"]) + 2
+        if len(frame) < need:
+            return
+        pos = self.position(bar.symbol)
+        if self.has_open_order(bar.symbol):
+            return
 
-        if not HAS_NATIVE:
-            raise NotImplementedError(
-                "news_dual_ma 只有 C++ 信号实现（spec 求值），没有 Python 腿；"
-                f"当前 quant._core 不可用：{NATIVE_ERROR or '未知原因'}。"
-                "请先编译扩展（cd backend && python setup.py build_ext --inplace）再回测。"
-            )
-        raise NotImplementedError(
-            "news_dual_ma 的信号必须由 C++ 引擎求值，当前却走到了 Python 撮合路径。"
-            "这通常是 core_native.native_ready() 判定异常，请检查该策略是否在 NATIVE_STRATEGIES 中。"
+        close: pd.Series = frame["close"]
+        fast_ma = sma(close, int(self.params["fast"]))
+        slow_ma = sma(close, int(self.params["slow"]))
+        signal = float(crossover(fast_ma, slow_ma).iloc[-1])
+
+        window = str(self.params["news_window"])
+        factor = self.ctx.news_factor(
+            bar.symbol,
+            window=window,
+            half_life_hours=float(self.params["news_half_life"]),
+        )
+        price = self.price(bar.symbol)
+        max_policy = float(self.params["max_policy_risk"])
+
+        # --- 持仓管理：多条退出规则 → 一个动作 ---------------------------- #
+        decisions: list[ExitDecision] = []
+        if not pos.is_flat and pos.available > 0:
+            cost = pos.avg_cost
+            if cost > 0:
+                pnl = price / cost - 1.0
+                if float(self.params["stop_loss"]) > 0 and pnl <= -float(self.params["stop_loss"]):
+                    self.log(f"{bar.symbol} 触发止损 {pnl:.2%}")
+                    decisions.append(
+                        ExitDecision("close", ExitReason.STOP_LOSS, priority=100, detail={"pnl": pnl})
+                    )
+                if float(self.params["take_profit"]) > 0 and pnl >= float(self.params["take_profit"]):
+                    self.log(f"{bar.symbol} 触发止盈 {pnl:.2%}")
+                    decisions.append(
+                        ExitDecision("close", ExitReason.TAKE_PROFIT, priority=80, detail={"pnl": pnl})
+                    )
+            # 政策风险是硬约束，优先于技术信号
+            exit_policy = float(self.params["exit_policy_risk"])
+            if exit_policy < 1.0 and factor.policy_risk >= exit_policy:
+                self.log(f"{bar.symbol} 政策风险 {factor.policy_risk:.2f} 超过阈值 {exit_policy:.2f}")
+                decisions.append(
+                    ExitDecision(
+                        "close",
+                        ExitReason.POLICY_RISK,
+                        priority=95,
+                        detail={"policy_risk": factor.policy_risk, "threshold": exit_policy},
+                    )
+                )
+            exit_sentiment = float(self.params["exit_sentiment"])
+            if exit_sentiment > -1.0 and factor.sentiment <= exit_sentiment:
+                self.log(f"{bar.symbol} 新闻情绪 {factor.sentiment:.2f} 跌破阈值 {exit_sentiment:.2f}")
+                decisions.append(
+                    ExitDecision(
+                        "close",
+                        ExitReason.NEWS_RISK,
+                        priority=90,
+                        detail={"sentiment": factor.sentiment, "threshold": exit_sentiment},
+                    )
+                )
+            if signal < 0:
+                decisions.append(ExitDecision("close", ExitReason.SIGNAL, priority=50))
+
+        if decisions:
+            self.apply_exit(bar.symbol, decisions)
+            return
+
+        # --- 入场：金叉 + 新闻门槛 ---------------------------------------- #
+        if signal <= 0 or not pos.is_flat:
+            return
+        if factor.sentiment < float(self.params["min_sentiment"]):
+            return
+        if factor.confidence < float(self.params["min_confidence"]):
+            return
+        if bool(self.params["require_news"]) and factor.event_count <= 0:
+            return
+        if max_policy < 1.0 and factor.policy_risk > max_policy:
+            return
+        self.buy(
+            bar.symbol,
+            percent=float(self.params["position_pct"]),
+            tag="golden_cross_news",
         )
 
 

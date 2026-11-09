@@ -7,9 +7,13 @@
 
 from __future__ import annotations
 
-from datetime import date
+import logging
+from datetime import date, datetime, timedelta
+from typing import Any
 
 import pandas as pd
+
+log = logging.getLogger(__name__)
 
 
 def append_today_row(frame: pd.DataFrame, today: date, price: float | None) -> pd.DataFrame:
@@ -45,4 +49,67 @@ def update_today_row(frame: pd.DataFrame, price: float) -> pd.DataFrame:
     return frame
 
 
-__all__ = ["append_today_row", "update_today_row"]
+def upsert_bucket_row(frame: pd.DataFrame, bucket: pd.Timestamp, price: float) -> pd.DataFrame:
+    """把报价写进以 ``bucket`` 为键的分钟 bar。
+
+    同一分钟桶内只更新 close/high/low（**不新增行**），跨到新桶才追加一行。
+    这是"刷新很快 ≠ 每次都要成交"的数据前提：一根 bar 在收线前始终是同一行，
+    刷新 60 次也不会让历史长度变长、更不会让成交量虚增。
+    """
+    bucket = pd.Timestamp(bucket)
+    if len(frame) and pd.Timestamp(frame["date"].iloc[-1]) == bucket:
+        idx = frame.index[-1]
+        frame = frame.copy()
+        frame.loc[idx, "close"] = float(price)
+        frame.loc[idx, "high"] = max(float(frame.loc[idx, "high"]), float(price))
+        frame.loc[idx, "low"] = min(float(frame.loc[idx, "low"]), float(price))
+        return frame
+
+    prev = float(frame["close"].iloc[-1]) if len(frame) else float(price)
+    row = {
+        "date": bucket,
+        "open": float(price),
+        "high": float(price),
+        "low": float(price),
+        "close": float(price),
+        "volume": 0.0,
+        "amount": 0.0,
+        "prev_close": prev,
+        "limit_up": None,
+        "limit_down": None,
+    }
+    new = pd.DataFrame([row])
+    if len(frame):
+        # 与既有列对齐：不同数据源可能多/少若干列，直接 concat 会凭空长出 NaN 列
+        new = new.reindex(columns=frame.columns)
+    return pd.concat([frame, new], ignore_index=True)
+
+
+def pull_minute_window(
+    data: Any,
+    live_frames: dict[str, pd.DataFrame],
+    now: datetime,
+    *,
+    freq: str = "1m",
+    minutes: int = 90,
+) -> None:
+    """用交易所的正式分钟线覆盖本地累计的活 bar（就地更新 ``live_frames``）。
+
+    活 bar 的 OHLC 是我们用快照自己拼的：``open`` 只是这一分钟第一次见到的价，
+    不等于交易所开盘价，``volume`` 恒为 0。每分钟拉一次正式数据，能让已收线
+    的桶回到真实 OHLC，也能给未收线的桶补上累计成交量。
+
+    拉取失败只记日志、沿用本地累计 —— 行情源抖动不该让交易循环停摆。
+    """
+    try:
+        window_end = now.replace(tzinfo=None)
+        window_start = window_end - timedelta(minutes=minutes)
+        for symbol in list(live_frames):
+            fresh = data.minute_bars(symbol, window_start, window_end, freq=freq, refresh=True)
+            if fresh is not None and len(fresh):
+                live_frames[symbol] = fresh.reset_index(drop=True)
+    except Exception as exc:  # noqa: BLE001 - 补拉失败沿用本地累计
+        log.warning("分钟窗口刷新失败（沿用本地累计）: %s", exc)
+
+
+__all__ = ["append_today_row", "pull_minute_window", "update_today_row", "upsert_bucket_row"]

@@ -215,6 +215,15 @@ class LiveBroker(Broker):
         self._pending_fills = []
         return pending
 
+    def update_bar(self, bar: Bar) -> None:
+        """刷新最新报价，但不动待交付成交队列（见 :meth:`Broker.update_bar`）。
+
+        成交由 ``sync()`` 从交易所回报拉取，与刷新频率无关；这里只保证
+        ``_last_quotes`` 与持仓市值反映"此刻的价"，供下单校验与估值使用。
+        """
+        self._last_quotes[bar.symbol] = bar.close
+        self.account.mark_price(bar.symbol, bar.close)
+
     # ------------------------------------------------------------------ #
     # 回报同步
     # ------------------------------------------------------------------ #

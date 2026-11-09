@@ -51,6 +51,18 @@ class Broker(ABC):
     def on_bar(self, bar: Bar) -> list[Fill]:
         """推进一根 bar 并撮合，返回本根 bar 产生的成交。"""
 
+    def update_bar(self, bar: Bar) -> None:
+        """只更新最新报价，不撮合挂单、不推进订单队列。
+
+        供 :meth:`~quant.engine.session.TradingSession.refresh` 在两根 bar
+        之间高频刷新时使用：策略必须看到"此刻的价"，但挂单撮合只能发生在
+        bar 收线那一刻。默认空实现，不支持实时报价的券商可以忽略。
+
+        为什么不能直接复用 ``on_bar``：``on_bar`` 会把待撮合队列整体推进一次，
+        同一根活 bar 被刷新 N 次就等于撮合 N 次；而活 bar 的 high/low 还在
+        随刷新扩张，限价单会在"之后才出现"的价格上成交 —— 隐性未来函数。
+        """
+
     # -- 查询 -------------------------------------------------------------- #
     @property
     def open_orders(self) -> list[Order]:
@@ -209,6 +221,16 @@ class SimBroker(Broker):
             if order.status.is_final:
                 self._drop(order)
         return fills
+
+    def update_bar(self, bar: Bar) -> None:
+        """刷新最新报价，但不撮合（见 :meth:`Broker.update_bar`）。
+
+        必须更新 ``_last_bars``：纸盘 ``match_on_submit=True`` 时，市价单
+        成交取的就是这里的最新 bar。刷新把它写新，策略此刻下的市价单才会
+        成交在"此刻的价"，而不是上一根 bar 的收盘价。
+        """
+        self._last_bars[bar.symbol] = bar
+        self.account.mark_price(bar.symbol, bar.close)
 
     # ------------------------------------------------------------------ #
     # 撮合
