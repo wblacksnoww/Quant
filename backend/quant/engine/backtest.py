@@ -292,6 +292,26 @@ class BacktestEngine(BaseEngine):
         return result
 
     # ------------------------------------------------------------------ #
+    def _cost_echo(self) -> dict[str, Any]:
+        """回显**实际生效**的成本口径，而不是请求里的原始字典。
+
+        请求可能只填了佣金，其余由市场预设补齐——回显原始字典会让用户
+        以为"我没开持仓费"，而引擎其实按预设收了。加密尤其要标清
+        ``carry_mode``：现货做多不收费、永续才收资金费率，两者结果差 11%/年。
+        """
+        try:
+            model = self.config.cost_model()
+        except Exception:  # noqa: BLE001 - 回显失败不该影响回测
+            return dict(self.config.cost or {})
+        to_config = getattr(model, "to_config_dict", None)
+        if to_config is None:
+            return dict(self.config.cost or {})
+        return {
+            **to_config(),
+            "carry_mode": getattr(model, "carry_mode", "none"),
+            "carry_label": getattr(model, "carry_label", ""),
+        }
+
     def _config_dict(self) -> dict[str, Any]:
         cfg = self.config
         return {
@@ -301,7 +321,7 @@ class BacktestEngine(BaseEngine):
             "end": cfg.end.isoformat(),
             "initial_cash": cfg.initial_cash,
             "params": cfg.params,
-            "cost": cfg.cost,
+            "cost": self._cost_echo(),
             "risk": cfg.risk,
             "benchmark": cfg.benchmark,
             "adjust": cfg.adjust,

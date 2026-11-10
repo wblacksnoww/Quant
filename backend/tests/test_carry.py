@@ -167,13 +167,51 @@ def test_borrow_fee_only_hits_short_positions():
     assert cost.carry_cost(Side.SELL, 100_000.0, 86_400) == pytest.approx(100.0)
 
 
-def test_crypto_preset_has_funding_but_no_borrow_fee():
-    """永续口径：付资金费率，不付借币费（两个都开就是重复计费）。"""
+def test_crypto_default_preset_is_spot_and_charges_no_long_carry():
+    """默认是**现货**：买下币持有就该零持仓费，资金费率是合约才有的。
+
+    之前把永续 0.01%/8h 无差别套在加密上，做多现货一年被白扣 10.95%，
+    收益被系统性低估。这条测试盯住默认口径。
+    """
     preset = CostModel.for_market("CRYPTO")
+    assert preset.instrument == "spot"
+    assert preset.funding_rate_8h == 0.0
+    # 现货做多：一分钱持仓费都不该有
+    assert preset.carry_cost(Side.BUY, 100_000.0, 365 * 86_400) == pytest.approx(0.0)
+    # 现货做空要真的借币，按 10%/年收
+    assert preset.short_borrow_rate_annual == pytest.approx(0.10)
+    assert preset.carry_cost(Side.SELL, 100_000.0, 365 * 86_400) == pytest.approx(10_000.0, rel=1e-2)
+    assert preset.carry_mode == "spot_borrow"
+
+
+def test_crypto_perp_preset_charges_funding_but_no_borrow():
+    """显式选永续：付资金费率，不付借币费（两个都开就是重复计费）。"""
+    preset = CostModel.for_market("CRYPTO", instrument="perp")
+    assert preset.instrument == "perp"
     assert preset.funding_rate_8h == pytest.approx(1e-4)
     assert preset.short_borrow_rate_annual == 0.0
     # 年化 ≈ 10.95%，这是 BTC 永续最常见的档位
     assert preset.carry_rate_daily(Side.BUY) * 365 == pytest.approx(0.1095, rel=1e-3)
+    # 零和：多头付的正是空头收的
+    assert preset.carry_cost(Side.BUY, 100_000.0, 86_400) == pytest.approx(
+        -preset.carry_cost(Side.SELL, 100_000.0, 86_400)
+    )
+    assert preset.carry_mode == "perp"
+
+
+def test_spot_and_perp_differ_by_a_full_year_of_funding():
+    """同一笔多头持仓一年，现货 0、永续 ≈ 10.95% —— 这就是口径差。"""
+    spot = CostModel.for_market("CRYPTO", instrument="spot")
+    perp = CostModel.for_market("CRYPTO", instrument="perp")
+    year = 365 * 86_400
+    assert spot.carry_cost(Side.BUY, 100_000.0, year) == pytest.approx(0.0)
+    assert perp.carry_cost(Side.BUY, 100_000.0, year) / 100_000.0 == pytest.approx(0.1095, rel=1e-3)
+
+
+def test_funding_and_borrow_cannot_both_be_on():
+    """两个口径同时开 = 同一笔空头成本算两遍，必须在建模边界拒绝。"""
+    with pytest.raises(ValueError, match="重复计费"):
+        CostModel(funding_rate_8h=1e-4, short_borrow_rate_annual=0.1)
 
 
 @pytest.mark.parametrize("market", ["CN", "US", "HK", "FUND"])
@@ -273,11 +311,11 @@ def test_flat_account_charges_nothing():
 # --------------------------------------------------------------------- #
 # 3. 配置传递
 # --------------------------------------------------------------------- #
-def test_explicit_cost_dict_without_carry_keys_still_gets_market_funding():
-    """界面传费率时通常只改佣金和滑点。
+def test_explicit_cost_dict_without_carry_keys_keeps_market_default():
+    """界面传费率时通常只改佣金和滑点，没填的字段应保持市场预设。
 
-    缺省的 carry 字段若落成 0，加密回测就丢掉一年 11% 的成本——这正是
-    "显式给 cost 字典"最容易埋的坑：用户以为自己只是改了滑点。
+    否则「改了个滑点」会连带把持仓费口径重置：现货多出借币费、
+    永续丢掉资金费率，而用户完全看不出来。
     """
     cfg = EngineConfig(
         strategy_id="buy_hold",
@@ -287,7 +325,29 @@ def test_explicit_cost_dict_without_carry_keys_still_gets_market_funding():
         cost={"commission_rate": 1e-3, "min_commission": 0.0, "slippage_bps": 5.0},
     )
     cfg.validate()
-    assert cfg.cost_model().funding_rate_8h == pytest.approx(1e-4)
+    model = cfg.cost_model()
+    assert model.commission_rate == pytest.approx(1e-3)
+    assert model.slippage_bps == pytest.approx(5.0)
+    # 用户只改了费率，工具类型仍是现货默认，持仓费口径不能漂移
+    assert model.instrument == "spot"
+    assert model.funding_rate_8h == 0.0
+    assert model.short_borrow_rate_annual == pytest.approx(0.10)
+
+
+def test_switching_to_perp_switches_the_whole_carry_block():
+    """选了永续但没填资金费率：要用永续默认，不能留着现货的借币费。"""
+    cfg = EngineConfig(
+        strategy_id="buy_hold",
+        symbols=[SYMBOL],
+        start=BASE.date(),
+        end=BASE.date(),
+        cost={"instrument": "perp"},
+    )
+    cfg.validate()
+    model = cfg.cost_model()
+    assert model.carry_mode == "perp"
+    assert model.funding_rate_8h == pytest.approx(1e-4)
+    assert model.short_borrow_rate_annual == 0.0
 
 
 def test_explicit_zero_funding_is_respected():
@@ -297,10 +357,30 @@ def test_explicit_zero_funding_is_respected():
         symbols=[SYMBOL],
         start=BASE.date(),
         end=BASE.date(),
-        cost={"funding_rate_8h": 0.0},
+        cost={"instrument": "perp", "funding_rate_8h": 0.0},
     )
     cfg.validate()
-    assert cfg.cost_model().funding_rate_8h == 0.0
+    model = cfg.cost_model()
+    assert model.instrument == "perp"
+    assert model.funding_rate_8h == 0.0
+
+
+def test_cost_echo_reports_effective_instrument():
+    """结果里的成本回显要说清「这一跑到底按现货还是永续算」。"""
+    cfg = EngineConfig(
+        strategy_id="buy_hold",
+        symbols=[SYMBOL],
+        start=BASE.date(),
+        end=BASE.date(),
+        cost={"instrument": "perp"},
+    )
+    cfg.validate()
+    model = cfg.cost_model()
+    echo = model.to_config_dict()
+    assert echo["instrument"] == "perp"
+    assert echo["funding_rate_8h"] == pytest.approx(1e-4)
+    # 喂给 C++ 的数值表不能混字符串
+    assert "instrument" not in model.to_dict()
 
 
 # --------------------------------------------------------------------- #

@@ -99,17 +99,28 @@ class EngineConfig:
         用市场默认兜底的理由：零滑点意味着"策略永远按理论价成交"，是最乐观的
         假设；而绝大多数用户不会主动去改它。默认给一个保守值（A 股 5bp），
         让回测结论天然偏保守一点。要与历史结果逐点对比时可显式传 0。
+
+        **实现纪律：预设铺底 + 用户字段覆盖**，而不是"用户给了字典就整包替换"。
+        后者会制造两类静默错误：用户只改滑点 → 加密佣金回落成 A 股口径；
+        用户只改佣金 → 持仓费字段落成 0，"我要不计持仓费"和"我没填"
+        再也分不开。整套费率同一份预设，只让用户改动过的字段取胜。
         """
         from ..execution.cost import DEFAULT_SLIPPAGE_BPS, CostModel
 
-        overrides = dict(self.cost or {})
-        # 前端表单会把 CostInput 的全部字段 dump 成 dict，未填的字段是 None。
-        # 留着 None 会被 from_dict 当成"显式给了空值"而覆盖掉市场预设。
-        overrides = {k: v for k, v in overrides.items() if v is not None}
-        # 记下"用户真正填了哪些字段"：下面补滑点会用市场预设整包替换
-        # overrides，之后再判"有没有显式给 carry"就已经看不出来了。
-        explicit_keys = set(overrides)
-        if "slippage_bps" not in overrides:
+        raw = {k: v for k, v in (self.cost or {}).items() if v is not None}
+        # 工具类型（现货/永续）不是费率，单独取出，不参与数值合并
+        instrument = str(raw.pop("instrument", "") or "").strip().lower()
+        explicit = set(raw)
+
+        market = (self.market or "CN").upper()
+        preset = CostModel.for_market(market, instrument=instrument)
+        merged: dict[str, object] = {**preset.to_dict(), **raw}
+        # 工具类型随预设走：加密默认 spot，用户选 perp 时 preset 已是 perp。
+        # 丢掉这个字段，回显与日志就看不出这一跑到底按哪个口径收费。
+        if preset.instrument:
+            merged["instrument"] = preset.instrument
+
+        if "slippage_bps" not in explicit:
             configured: float | None = None
             try:
                 from ..config import get_settings
@@ -121,21 +132,19 @@ class EngineConfig:
             except Exception:  # noqa: BLE001 - 配置不可用时用市场默认
                 configured = None
             if configured is None:
-                configured = DEFAULT_SLIPPAGE_BPS.get((self.market or "CN").upper(), 5.0)
-            if configured > 0:
-                # 市场预设 + 用户显式字段：整包替换会把用户刚填的
-                # funding_rate_8h=0（"我不要持仓费"）冲掉。
-                base = CostModel.for_market(self.market)
-                overrides = {**base.to_dict(), **overrides, "slippage_bps": configured}
-        # 持仓费（加密资金费率/借币费）不能被"显式给了 cost 字典"这件事静默关掉。
-        # 用户从界面传费率时通常只改佣金滑点，缺省的 carry 字段若落成 0，
-        # 加密回测就丢掉一年 11% 量级的真实成本 —— 正是这次要修的问题。
-        # 显式传 0 仍然有效（0 不是 None，会进 explicit_keys）。
-        carry_keys = ("funding_rate_8h", "funding_hours", "short_borrow_rate_annual")
-        if overrides and not (explicit_keys & set(carry_keys)):
-            preset = CostModel.for_market(self.market)
-            overrides = {**overrides, **{k: getattr(preset, k) for k in carry_keys}}
-        return CostModel.for_market(self.market, overrides or None)
+                configured = DEFAULT_SLIPPAGE_BPS.get(market, 5.0)
+            merged["slippage_bps"] = configured
+
+        if instrument:
+            # 用户换口径（现货↔永续）但没重填 carry 字段时，必须整组换成
+            # 该口径的默认值：只换 instrument 不换 financing，等于拿永续的
+            # 资金费率去算现货，或者反过来让永续变成零持仓费。
+            carry = ("funding_rate_8h", "funding_hours", "short_borrow_rate_annual")
+            if not (explicit & set(carry)):
+                merged.update({k: getattr(preset, k) for k in carry})
+            merged["instrument"] = instrument
+
+        return CostModel.from_dict(merged)
 
     def validate(self) -> None:
         if not self.symbols:

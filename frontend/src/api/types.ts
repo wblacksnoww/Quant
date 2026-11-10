@@ -335,6 +335,13 @@ export interface CostConfig {
   transfer_fee_rate: number
   slippage_bps: number
   stamp_both_sides?: boolean
+  /** 虚拟货币交易工具：现货（默认，做多无持有费）或永续（付/收资金费率） */
+  instrument?: 'spot' | 'perp'
+  /** 永续资金费率（每 funding_hours 小时）。不填用市场预设，填 0 表示关闭 */
+  funding_rate_8h?: number | null
+  funding_hours?: number | null
+  /** 现货做空的借币年化。与资金费率互斥，二者只能开一个 */
+  short_borrow_rate_annual?: number | null
 }
 
 export interface RiskRuleInput {

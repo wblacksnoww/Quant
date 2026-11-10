@@ -122,6 +122,9 @@ export function BacktestPage() {
     return code ? markets.find((item) => item.code === code) : undefined
   }, [markets, marketCodes, mixedMarket])
   const canShort = marketInfo?.can_short ?? false
+  // 加密是唯一有持仓费的市场，且现货/永续的成本结构完全不同：
+  // 现货做多买下资产没有周期性现金流出，资金费率是永续才有的。
+  const isCrypto = marketInfo?.code === 'CRYPTO'
 
   // 不可做空的市场、或跨市场（没有统一规则）时回落到做多，
   // 避免提交一个后端必然拒绝的组合
@@ -561,6 +564,28 @@ export function BacktestPage() {
                     onChange={(event) => setCost({ ...cost, slippage_bps: Number(event.target.value) })}
                   />
                 </Field>
+                {isCrypto && (
+                  <Field label="交易工具" hint="资金费率只有合约才有">
+                    <select
+                      className="select"
+                      value={cost.instrument ?? 'spot'}
+                      onChange={(event) => {
+                        const instrument = event.target.value as 'spot' | 'perp'
+                        // 换口径时清掉手填的持仓费，让后端按该口径重新取预设，
+                        // 否则会留下"永续 + 现货借币费"这种自相矛盾的组合。
+                        setCost({
+                          ...cost,
+                          instrument,
+                          funding_rate_8h: null,
+                          short_borrow_rate_annual: null,
+                        })
+                      }}
+                    >
+                      <option value="spot">现货（做多无持有费）</option>
+                      <option value="perp">永续合约（付/收资金费率）</option>
+                    </select>
+                  </Field>
+                )}
               </div>
             )}
 

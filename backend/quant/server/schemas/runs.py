@@ -65,9 +65,14 @@ class CostInput(BaseModel):
     transfer_fee_rate: float = Field(default=1e-5, ge=0, le=0.01)
     slippage_bps: float = Field(default=0.0, ge=0, le=200)
     stamp_both_sides: bool = False
-    # 持仓费（加密）：不填则用市场预设（永续 0.01%/8h），显式给 0 表示不计。
-    # 用 None 而不是 0 作为默认，是因为 0 是"我要关掉它"的有效含义，
-    # 无法与"我没填、请用市场默认"区分。
+    # 虚拟货币的交易工具类型：现货（spot，默认）或永续合约（perp）。
+    # 资金费率只存在于永续；现货做多买下资产、持有期间没有现金流，
+    # 只有做空才需要借币付利息。此前不分工具一律按永续计费，
+    # 等于给现货多头白扣一年 11%。
+    instrument: Literal["spot", "perp"] | None = Field(default=None)
+    # 持仓费（加密）：不填则用市场预设——现货做多 0、做空按借币 10%/年；
+    # 永续按资金费率 0.01%/8h。显式给 0 表示"我要关掉它"，用 None 而不是
+    # 0 作为默认，正是为了把"没填"与"关掉"分开。
     funding_rate_8h: float | None = Field(default=None, ge=-0.01, le=0.01)
     funding_hours: float | None = Field(default=None, gt=0, le=24)
     short_borrow_rate_annual: float | None = Field(default=None, ge=0, le=1.0)

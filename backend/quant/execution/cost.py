@@ -19,20 +19,31 @@ A 股规则依据（2024 年起沪深两市统一口径）：
 * **虚拟货币**（``CostModel.for_market("CRYPTO")``）：佣金 0.1% **双边**、无最低佣金、
   无印花税与过户费（各家交易所差异大，正式使用请在请求里覆盖）。
 
-**关于持仓费（carry）**
+**关于持仓费（carry）：取决于交易的是现货还是合约，不是取决于市场**
 
-虚拟货币是唯一有显著"拿着就要付钱"成本的市场，本模型用两个独立字段表达，
-按**持仓名义价值 × 实际经过的时间**计提（不是按 bar 数，所以 1m 与 1d 口径一致）：
+同样是 BTC，``CRYPTO:BTC/USDT`` 现货与永续合约的成本结构完全不同，模型用
+``instrument`` 区分（``"spot"`` / ``"perp"``），默认 **spot**——本系统的加密行情与
+交易通道都是现货，直接买卖币是"买下资产"，持有期间没有周期性现金流出：
 
-* ``funding_rate_8h``：永续合约资金费率，每 ``funding_hours`` 小时结算一次。
-  **正费率 = 多头付给空头**，所以多头的持仓费为正（支出）、空头为负（收入）。
-  默认 0.01%/8h ≈ 10.95%/年（BTC 永续的历史基准档）。
-* ``short_borrow_rate_annual``：空头借币年化费率，**只对空头收**。
-  这是"现货杠杆做空"的成本；永续做空付的是资金费率而不是借币费，
-  **两个字段不要同时开**（会重复计费）。默认 0（按永续口径）。
+====================  ==========================  ==========================
+工具                  做多持有                     做空持有
+====================  ==========================  ==========================
+现货 spot             **0**（买下就是你的）        借币利息（``short_borrow_rate_annual``）
+永续 perp             付资金费率（正费率时）         **收**资金费率（正费率时）
+====================  ==========================  ==========================
 
-现货只做多、或者不打算计持仓费时，显式传 0 即可。以前这两个字段都不存在，
-加密多空回测只扣了手续费——一年 11% 量级的持仓成本被整体漏掉，结论会明显偏乐观。
+两个字段按**持仓名义价值 × 实际经过的时间**计提（不是按 bar 数，
+所以 1m 与 1d 口径一致）：
+
+* ``funding_rate_8h``：永续资金费率，每 ``funding_hours`` 小时结算一次。
+  **正费率 = 多头付、空头收**（零和）。基准档 0.01%/8h ≈ 10.95%/年。
+  **仅 ``instrument="perp"`` 时生效**，现货恒为 0。
+* ``short_borrow_rate_annual``：空头借币年化，**只对空头收**，
+  是现货杠杆做空的成本。永续做空付的是资金费率、不借币，所以两字段互斥。
+
+把资金费率算到现货上是错的（做多现货一年白扣 11%）；
+反过来把现货当零成本也是错的（做空现货要真的借币）。所以这两个字段
+被 ``__post_init__`` 强约束为**不能同时为正**，:attr:`carry_mode` 会回显实际口径。
 * **场外基金**（``CostModel.for_market("FUND")``）：引擎费用全 0 —— 申赎费在
   基金模块按申赎记录单独记账，不经过本模型。
 
@@ -46,9 +57,24 @@ A 股规则依据（2024 年起沪深两市统一口径）：
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ..core.types import FeeBreakdown, Side
+
+# 持仓费相关字段：判定"用户是否显式给过 carry"、以及市场预设补齐时共用。
+CARRY_FIELDS: tuple[str, ...] = (
+    "funding_rate_8h",
+    "funding_hours",
+    "short_borrow_rate_annual",
+    "carry_days_per_year",
+)
+
+# 现货杠杆做空的借币年化（交易所杠杆日息 0.02%~0.03%，折年 7%~11%）。
+# 取偏保守档：做空回测若按零成本算，等于白送一年 10% 的收益。
+DEFAULT_SPOT_BORROW_ANNUAL = 0.10
+
+# 永续资金费率基准档（0.01%/8h ≈ 10.95%/年）。
+DEFAULT_PERP_FUNDING_8H = 1e-4
 
 # 各市场默认滑点（基点）。零滑点是最乐观假设，不适合做默认值。
 DEFAULT_SLIPPAGE_BPS: dict[str, float] = {
@@ -80,13 +106,51 @@ class CostModel:
     hk_settlement_fee_min: float = 0.0  # 结算费最低收费（2 港元）
 
     # --- 持仓费（carry）：只有虚拟货币有显著量级 ----------------------- #
+    # 交易工具类型，决定持仓费的来源（这是本次修正的核心）：
+    #   "spot"  现货：做多零持仓费（买下就是你的），做空付借币利息
+    #   "perp"  永续：做多付/做空收资金费率（零和）
+    # 非加密市场留空串，carry 恒为 0。
+    instrument: str = ""
     # 永续资金费率，每 funding_hours 小时结算一次；正 = 多头付、空头收。
+    # 只在 instrument="perp" 时由预设开启，现货恒为 0。
     funding_rate_8h: float = 0.0
     funding_hours: float = 8.0
-    # 空头借币年化（现货杠杆空）。与资金费率二选一，同时开会重复计费。
+    # 空头借币年化（现货杠杆空）。与资金费率互斥，同时开会重复计费。
     short_borrow_rate_annual: float = 0.0
     # 年化天数：加密 365 天连续交易，不做交易日折算
     carry_days_per_year: float = 365.0
+
+    def __post_init__(self) -> None:
+        # 两个持仓费口径是互斥的：永续空头付资金费率（不借币），
+        # 现货空头借币付利息（没有资金费率）。同时开会把同一笔空头
+        # 成本算两遍，做空收益被系统性压低，且这种错误不会报错、
+        # 只会让结论悄悄偏掉，所以在模型边界直接拒绝。
+        if self.funding_rate_8h and self.short_borrow_rate_annual:
+            raise ValueError(
+                "funding_rate_8h 与 short_borrow_rate_annual 不能同时为正："
+                "永续空头付资金费率、现货空头付借币利息，两者是互斥口径，"
+                "同时开启会重复计费。永续请设 short_borrow_rate_annual=0，"
+                "现货请设 funding_rate_8h=0。"
+            )
+
+    @property
+    def carry_mode(self) -> str:
+        """实际生效的持仓费口径，用于日志与结果回显。"""
+        if self.funding_rate_8h:
+            return "perp"
+        if self.short_borrow_rate_annual:
+            return "spot_borrow"
+        return "none"
+
+    @property
+    def carry_label(self) -> str:
+        """人类可读的口径说明（写进回测结论，避免误读成本来源）。"""
+        if self.carry_mode == "perp":
+            annual = self.funding_rate_8h * (365.0 * 24.0 / max(self.funding_hours, 1e-9))
+            return f"永续资金费率 {self.funding_rate_8h * 100:.4f}%/{self.funding_hours:g}h（≈{annual * 100:.2f}%/年，多付空收）"
+        if self.carry_mode == "spot_borrow":
+            return f"现货做多免费、做空借币 {self.short_borrow_rate_annual * 100:.2f}%/年"
+        return "不计持仓费"
 
     # ------------------------------------------------------------------ #
     def _slippage_rate(self) -> float:
@@ -215,6 +279,12 @@ class CostModel:
         return lo
 
     def to_dict(self) -> dict[str, float | bool]:
+        """数值费率表。**不含** ``instrument``。
+
+        这个字典的消费方是 C++ 引擎（``std::map<std::string, double>``）
+        与数据库的历史费率快照，都是纯数值语义；混进字符串会让 pybind11
+        在类型转换上直接抛错。工具类型由 :attr:`carry_mode` 单独回显。
+        """
         return {
             "commission_rate": self.commission_rate,
             "min_commission": self.min_commission,
@@ -232,23 +302,45 @@ class CostModel:
             "carry_days_per_year": self.carry_days_per_year,
         }
 
+    def to_config_dict(self) -> dict[str, float | bool | str]:
+        """带回 ``instrument`` 的完整配置，用于存库 / 回显 / API 响应。
+
+        与 :meth:`to_dict` 分开：前者可以安全喂给 C++，后者保留口径信息。
+        """
+        return {**self.to_dict(), "instrument": self.instrument}
+
     @classmethod
     def from_dict(cls, data: dict | None) -> CostModel:
         if not data:
             return cls()
         known = {f: data[f] for f in cls.__dataclass_fields__ if f in data}  # type: ignore[attr-defined]
+        if "instrument" in known:
+            known["instrument"] = str(known["instrument"] or "").strip().lower()
         return cls(**known)
 
     @classmethod
-    def for_market(cls, market: str, overrides: dict | None = None) -> CostModel:
+    def for_market(
+        cls, market: str, overrides: dict | None = None, *, instrument: str = ""
+    ) -> CostModel:
         """按市场取默认费率；``overrides`` 非空时以显式参数为准。
 
         注意：``overrides`` 来自 API 的 ``cost`` 输入（意味着用户显式给出了
         一组完整费率），此时不再叠加市场预设，避免"改了一个字段、
-        其余悄悄变成另一个市场的默认值"这类难以察觉的行为。
+        其余悄悄变成另一个市场的默认值"这类难以察觉的行为 —— 但调用方
+        （:meth:`EngineConfig.cost_model`）会先把预设铺底再传进来，
+        所以用户只填一项也不会丢其余默认值。
+
+        ``instrument`` 只对虚拟货币有意义：``"spot"``（默认，现货）或
+        ``"perp"``（永续合约）。两者持仓费结构完全不同，见模块文档。
         """
+        mode = str(instrument or "").strip().lower()
+        if mode not in ("", "spot", "perp"):
+            raise ValueError(f"instrument 只支持 spot/perp，当前 {instrument!r}")
         if overrides:
-            return cls.from_dict(overrides)
+            merged = dict(overrides)
+            if mode:
+                merged.setdefault("instrument", mode)
+            return cls.from_dict(merged)
         presets = {
             "CN": cls(slippage_bps=DEFAULT_SLIPPAGE_BPS["CN"]),
             "US": cls(
@@ -272,21 +364,7 @@ class CostModel:
                 hk_settlement_fee_rate=2e-5,
                 hk_settlement_fee_min=2.0,
             ),
-            "CRYPTO": cls(
-                commission_rate=1e-3,
-                min_commission=0.0,
-                stamp_tax_rate=0.0,
-                transfer_fee_rate=0.0,
-                slippage_bps=DEFAULT_SLIPPAGE_BPS["CRYPTO"],
-                # 永续资金费率基准档 0.01%/8h ≈ 10.95%/年：
-                # 这是 BTC/ETH 永续最常见的结算费率，忽略它等于给多头
-                # 白送一年 11% 的收益（也正是本模型此前缺的那一块）。
-                funding_rate_8h=1e-4,
-                funding_hours=8.0,
-                # 永续做空付资金费率而不是借币费；现货杠杆空改设
-                # short_borrow_rate_annual=0.10 并把 funding_rate_8h 置 0。
-                short_borrow_rate_annual=0.0,
-            ),
+            "CRYPTO": cls._crypto_preset(mode or "spot"),
             # 场外基金不经引擎撮合；这里给全 0 预设避免静默回退到 A 股费率
             "FUND": cls(
                 commission_rate=0.0,
@@ -296,7 +374,44 @@ class CostModel:
                 slippage_bps=0.0,
             ),
         }
-        return presets.get(str(market).strip().upper(), presets["CN"])
+        preset = presets.get(str(market).strip().upper(), presets["CN"])
+        # 非加密市场不接受工具类型（没有资金费率这个概念，传了也没意义）
+        if preset.instrument or not mode:
+            return preset
+        return replace(preset, instrument=mode)
+
+    @classmethod
+    def _crypto_preset(cls, mode: str) -> CostModel:
+        """虚拟货币预设：现货与永续的持仓费完全不同。
+
+        现货（默认）：做多买下资产，持有期间**没有任何周期性现金流出**，
+        ``funding_rate_8h=0``；做空要真借币，按 10%/年计借币费。
+        之前把永续 0.01%/8h 无差别套在所有加密回测上，等于给现货多头
+        白扣一年 11%，这正是"现货不该有持有费"要修的地方。
+
+        永续：多头付、空头收资金费率（零和），不借币。
+        """
+        common = dict(
+            commission_rate=1e-3,
+            min_commission=0.0,
+            stamp_tax_rate=0.0,
+            transfer_fee_rate=0.0,
+            slippage_bps=DEFAULT_SLIPPAGE_BPS["CRYPTO"],
+            funding_hours=8.0,
+        )
+        if mode == "perp":
+            return cls(
+                **common,
+                instrument="perp",
+                funding_rate_8h=DEFAULT_PERP_FUNDING_8H,
+                short_borrow_rate_annual=0.0,
+            )
+        return cls(
+            **common,
+            instrument="spot",
+            funding_rate_8h=0.0,
+            short_borrow_rate_annual=DEFAULT_SPOT_BORROW_ANNUAL,
+        )
 
     # ------------------------------------------------------------------ #
     @property
