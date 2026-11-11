@@ -177,20 +177,27 @@
   font-size: var(--fs-md);
   font-weight: 500;
   cursor: pointer;
+  /* 只过渡颜色与位移。按下给 1px 下压做"物理确认"，比在近黑底上做颜色淡入
+     更像按钮——原来的 120ms 背景渐变看起来是一层灰雾慢慢浮上来。 */
   transition:
-    background 0.12s ease,
-    border-color 0.12s ease,
-    color 0.12s ease;
+    background-color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
   white-space: nowrap;
 }
 
-.btn:hover {
-  background: rgba(255, 255, 255, 0.05);
+/* 用 :not(:disabled) 而不是另写一条禁用态：禁用按钮本来就不该有悬停高亮 */
+.btn:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.04);
   border-color: var(--border-strong);
 }
 
-.btn:active {
-  background: rgba(255, 255, 255, 0.08);
+.btn:not(:disabled):active {
+  background: rgba(255, 255, 255, 0.09);
+  transform: translateY(1px);
+  /* 按下必须瞬时，任何缓动都会让人觉得"粘手" */
+  transition-duration: 0s;
 }
 
 .btn:disabled {
@@ -211,15 +218,15 @@
   font-weight: 600;
 }
 
-.btn-primary:hover {
+.btn-primary:not(:disabled):hover {
   background: #ffffff;
   border-color: #ffffff;
   color: var(--bg);
 }
 
-.btn-primary:active {
-  background: #dededa;
-  border-color: #dededa;
+.btn-primary:not(:disabled):active {
+  background: #dcdcd6;
+  border-color: #dcdcd6;
 }
 
 .btn-danger {
@@ -228,7 +235,7 @@
   color: var(--up);
 }
 
-.btn-danger:hover {
+.btn-danger:not(:disabled):hover {
   background: var(--up-soft);
   border-color: rgba(255, 90, 95, 0.6);
 }
@@ -239,8 +246,8 @@
   color: var(--text-dim);
 }
 
-.btn-ghost:hover {
-  background: rgba(255, 255, 255, 0.05);
+.btn-ghost:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.06);
   border-color: transparent;
   color: var(--text);
 }
@@ -283,8 +290,8 @@
   color: var(--text);
   outline: none;
   transition:
-    border-color 0.12s ease,
-    background 0.12s ease;
+    border-color var(--dur-1) var(--ease),
+    background-color var(--dur-1) var(--ease);
 }
 
 .input:hover,
@@ -526,16 +533,30 @@ td.strong {
 }
 
 .tab {
-  padding: 6px 0;
+  position: relative;
+  padding: 6px 0 8px;
   border-radius: 0;
   border: 0;
-  border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-faint);
   font-size: var(--fs-md);
   cursor: pointer;
-  transition: color 0.12s ease;
+  transition: color var(--dur-1) var(--ease);
   margin-bottom: -1px;
+}
+
+/* 下划线从左侧"长"出来，而不是整条闪现。scaleX 走合成层，不触发重排 */
+.tab::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--text);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-1) var(--ease);
 }
 
 .tab:hover {
@@ -546,9 +567,12 @@ td.strong {
 .tab.active {
   background: transparent;
   color: var(--text);
-  border-bottom-color: var(--text);
   font-weight: 500;
   box-shadow: none;
+}
+
+.tab.active::after {
+  transform: scaleX(1);
 }
 
 /* 进度 / 加载 ------------------------------------------------------------ */
@@ -564,7 +588,7 @@ td.strong {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  transition: width 0.4s ease;
+  transition: width var(--dur-3) var(--ease);
 }
 
 .spinner {
@@ -659,7 +683,7 @@ td.strong {
   place-items: center;
   padding: var(--s5);
   background: rgba(0, 0, 0, 0.7);
-  animation: fade 0.12s ease;
+  animation: fade var(--dur-2) var(--ease);
 }
 
 .modal {
@@ -726,7 +750,7 @@ td.strong {
   box-shadow: var(--shadow-pop);
   font-size: var(--fs-sm);
   color: var(--text-dim);
-  animation: slide-in 0.16s ease;
+  animation: slide-in var(--dur-2) var(--ease);
 }
 
 .toast-success {

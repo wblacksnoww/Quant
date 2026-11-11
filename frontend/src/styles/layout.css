@@ -94,8 +94,8 @@
   color: var(--text-dim);
   font-size: var(--fs-md);
   transition:
-    color 0.12s ease,
-    background 0.12s ease;
+    color var(--dur-1) var(--ease),
+    background-color var(--dur-1) var(--ease);
 }
 
 .nav-item:hover {
