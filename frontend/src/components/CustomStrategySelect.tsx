@@ -59,7 +59,7 @@ export function CustomStrategySelect({
       </div>
       <span className="hint" style={{ marginTop: 4 }}>
         {error ? (
-          <span style={{ color: 'var(--danger)' }}>{error}</span>
+          <span style={{ color: 'var(--up)' }}>{error}</span>
         ) : items.length === 0 ? (
           <>
             还没有自建策略——去

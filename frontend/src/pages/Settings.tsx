@@ -937,7 +937,7 @@ export function SettingsPage() {
                   alt="两步验证二维码"
                   width={200}
                   height={200}
-                  style={{ borderRadius: 8, background: '#fff', padding: 6 }}
+                  style={{ borderRadius: 3, background: '#fff', padding: 6 }}
                 />
                 <div className="tiny faint">用验证器扫码；扫不了就手动输入下方密钥</div>
               </div>

@@ -6,11 +6,29 @@ import { useEffect, useMemo, useRef } from 'react'
 import type { Bar, EquityPoint } from '../api/types'
 import { fmtCompact, fmtMoney, fmtPct } from '../utils/format'
 
-const AXIS = '#6b7c94'
-const GRID_LINE = 'rgba(35, 48, 68, 0.55)'
-const UP = '#ff5d6c'
-const DOWN = '#2ecc8f'
-const ACCENT = '#5b8cff'
+/**
+ * 图表配色一律从设计令牌读取，不写死色值。
+ *
+ * ECharts 画在 canvas 上，CSS 变量对它是不可见的 —— 写死的结果就是换肤后
+ * 全站变黑白、图里还留着旧的蓝紫，成为最扎眼的不一致。这里在模块加载时
+ * 读一次当前主题（样式表先于脚本执行），拿不到才回落到硬编码值。
+ */
+function token(name: string, fallback: string): string {
+  if (typeof document === 'undefined') return fallback
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return value || fallback
+}
+
+const AXIS = token('--text-faint', '#6c6c67')
+const GRID_LINE = token('--border', 'rgba(255, 255, 255, 0.13)')
+const UP = token('--up', '#ff5a5f')
+const DOWN = token('--down', '#29c47b')
+const ACCENT = token('--accent', '#6b7cf5')
+const ACCENT_SOFT = token('--text', '#f3f3f0')
+const MUTED_LINE = token('--text-faint', '#6c6c67')
+const TEXT = token('--text', '#f3f3f0')
+const SURFACE = token('--panel-3', '#1d1d20')
+const BORDER_STRONG = token('--border-strong', 'rgba(255, 255, 255, 0.22)')
 
 interface ChartProps {
   option: EChartsOption
@@ -101,9 +119,9 @@ export function EquityChart({
       tooltip: {
         trigger: 'axis',
         backgroundColor: 'rgba(13, 18, 27, 0.95)',
-        borderColor: '#2b3b52',
-        textStyle: { color: '#e7eef9', fontSize: 12 },
-        axisPointer: { type: 'cross', label: { backgroundColor: '#26344a' } },
+        borderColor: GRID_LINE,
+        textStyle: { color: TEXT, fontSize: 12 },
+        axisPointer: { type: 'cross', label: { backgroundColor: SURFACE } },
         valueFormatter: (value) => fmtMoney(Number(value)),
       },
       axisPointer: { link: [{ xAxisIndex: 'all' }] },
@@ -204,7 +222,7 @@ export function EquityChart({
                 yAxisIndex: 1,
                 data: drawdown,
                 showSymbol: false,
-                lineStyle: { width: 1, color: '#ff9a6b' },
+                lineStyle: { width: 1, color: ACCENT },
                 areaStyle: {
                   color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
                     { offset: 0, color: 'rgba(255, 154, 107, 0.05)' },
@@ -283,9 +301,9 @@ export function KLineChart({
       tooltip: {
         trigger: 'axis',
         backgroundColor: 'rgba(13, 18, 27, 0.95)',
-        borderColor: '#2b3b52',
-        textStyle: { color: '#e7eef9', fontSize: 12 },
-        axisPointer: { type: 'cross', label: { backgroundColor: '#26344a' } },
+        borderColor: GRID_LINE,
+        textStyle: { color: TEXT, fontSize: 12 },
+        axisPointer: { type: 'cross', label: { backgroundColor: SURFACE } },
       },
       axisPointer: { link: [{ xAxisIndex: 'all' }] },
       legend: {
@@ -349,7 +367,7 @@ export function KLineChart({
           borderColor: 'transparent',
           backgroundColor: 'rgba(255,255,255,0.03)',
           fillerColor: 'rgba(91, 140, 255, 0.14)',
-          handleStyle: { color: '#3b4f6d' },
+          handleStyle: { color: BORDER_STRONG },
           textStyle: { color: AXIS, fontSize: 10 },
         },
       ],
@@ -371,7 +389,7 @@ export function KLineChart({
           data: movingAverage(closes, 5),
           showSymbol: false,
           smooth: true,
-          lineStyle: { width: 1, color: '#f0b90b' },
+          lineStyle: { width: 1, color: ACCENT_SOFT },
         },
         {
           name: 'MA20',
@@ -379,7 +397,7 @@ export function KLineChart({
           data: movingAverage(closes, 20),
           showSymbol: false,
           smooth: true,
-          lineStyle: { width: 1, color: '#5b8cff' },
+          lineStyle: { width: 1, color: ACCENT },
         },
         {
           name: 'MA60',
@@ -387,7 +405,7 @@ export function KLineChart({
           data: movingAverage(closes, 60),
           showSymbol: false,
           smooth: true,
-          lineStyle: { width: 1, color: '#b07cff' },
+          lineStyle: { width: 1, color: MUTED_LINE },
         },
         {
           name: '成交量',
@@ -438,8 +456,8 @@ export function MonthlyReturnChart({
       tooltip: {
         trigger: 'axis',
         backgroundColor: 'rgba(13, 18, 27, 0.95)',
-        borderColor: '#2b3b52',
-        textStyle: { color: '#e7eef9', fontSize: 12 },
+        borderColor: GRID_LINE,
+        textStyle: { color: TEXT, fontSize: 12 },
         valueFormatter: (value) => fmtPct(Number(value)),
       },
       grid: { left: 8, right: 8, top: 12, bottom: 8, containLabel: true },
@@ -496,8 +514,8 @@ export function NavChart({
       tooltip: {
         trigger: 'axis',
         backgroundColor: 'rgba(13, 18, 27, 0.95)',
-        borderColor: '#2b3b52',
-        textStyle: { color: '#e7eef9', fontSize: 12 },
+        borderColor: GRID_LINE,
+        textStyle: { color: TEXT, fontSize: 12 },
         valueFormatter: (value) => Number(value).toFixed(4),
       },
       grid: { left: 8, right: 16, top: 16, bottom: 10, containLabel: true },

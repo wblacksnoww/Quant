@@ -1,44 +1,26 @@
-/* 登录页 */
+/* 登录页 ------------------------------------------------------------------ */
 
+/* 瑞士风格的门面：不加模糊色球、不加玻璃拟态，用一层极淡的网格声明"这是网格系统" */
 .login-page {
   min-height: 100vh;
   display: grid;
   place-items: center;
-  padding: 28px;
+  padding: var(--s6);
   position: relative;
   overflow: hidden;
-}
-
-.login-orb {
-  position: absolute;
-  width: 520px;
-  height: 520px;
-  border-radius: 50%;
-  filter: blur(90px);
-  opacity: 0.34;
-  pointer-events: none;
-}
-
-.login-orb-a {
-  top: -180px;
-  left: -120px;
-  background: #2b5cff;
-}
-
-.login-orb-b {
-  bottom: -220px;
-  right: -120px;
-  background: #7a3cff;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 64px 64px;
+  background-position: center;
 }
 
 .login-card {
-  width: min(430px, 100%);
-  padding: 34px 32px 28px;
-  border-radius: 18px;
-  border: 1px solid rgba(48, 64, 88, 0.7);
-  background: rgba(14, 20, 30, 0.86);
-  backdrop-filter: blur(18px);
-  box-shadow: var(--shadow);
+  width: min(420px, 100%);
+  padding: var(--s7) var(--s6) var(--s5);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--panel);
   position: relative;
   z-index: 1;
 }
@@ -46,31 +28,33 @@
 .login-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 26px;
+  gap: var(--s3);
+  margin-bottom: var(--s5);
+  padding-bottom: var(--s5);
+  border-bottom: 1px solid var(--border-soft);
 }
 
 .login-title {
-  font-size: 21px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  font-size: var(--fs-xl);
+  font-weight: 500;
+  letter-spacing: -0.03em;
 }
 
 .login-sub {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-faint);
   margin-top: 2px;
 }
 
 .login-foot {
-  margin-top: 20px;
-  padding-top: 16px;
+  margin-top: var(--s5);
+  padding-top: var(--s4);
   border-top: 1px solid var(--border-soft);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-faint);
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--s3);
 }
 
 /* 详情键值 */
@@ -93,12 +77,12 @@
 }
 
 .code-block {
-  padding: 12px 14px;
-  border-radius: 8px;
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius);
   border: 1px solid var(--border-soft);
-  background: rgba(5, 8, 13, 0.7);
+  background: var(--bg);
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-all;
@@ -144,11 +128,11 @@
   top: calc(100% + 6px);
   left: 0;
   right: 0;
-  padding: 4px;
+  padding: var(--s1);
   background: var(--panel-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
   max-height: 300px;
   overflow: auto;
 }
@@ -156,11 +140,11 @@
 .suggest-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--s2);
   width: 100%;
-  padding: 8px 10px;
+  padding: 6px var(--s2);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -267,7 +251,7 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 10px 14px;
+  padding: var(--s2) var(--s3);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -297,9 +281,9 @@
   width: 64px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   color: var(--text);
-  padding: 5px 8px;
+  padding: 4px var(--s2);
   font-size: 12px;
 }
 
@@ -342,9 +326,9 @@
 .bp-palette-item {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 8px;
-  border-radius: 7px;
+  gap: 6px;
+  padding: 4px var(--s2);
+  border-radius: var(--radius);
   font-size: 12.5px;
   color: var(--text);
   cursor: grab;
@@ -393,23 +377,20 @@
 .bp-node {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   min-width: 128px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
 }
 
 .bp-node-selected {
   border-color: var(--accent);
-  box-shadow:
-    0 0 0 2px var(--accent-soft),
-    0 6px 18px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .bp-node-head {
-  padding: 5px 10px;
-  border-radius: 10px 10px 0 0;
+  padding: 4px var(--s2);
+  border-radius: var(--radius) var(--radius) 0 0;
   color: #08101d;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -437,9 +418,9 @@
 
 .bp-node-input {
   width: 58px;
-  background: var(--bg-elevated);
+  background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius);
   color: var(--text);
   padding: 3px 6px;
   font-size: 11.5px;
@@ -460,11 +441,10 @@
 .bp-out {
   background: var(--panel-2);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: var(--radius);
+  padding: var(--s2) var(--s3);
   min-width: 120px;
   text-align: center;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
 }
 
 .bp-out-entry {
@@ -527,11 +507,11 @@
 .index-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
-  gap: 10px;
+  gap: var(--s2);
 }
 
 .index-card {
-  padding: 10px 12px;
+  padding: var(--s2) var(--s3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--panel-2);
@@ -553,7 +533,7 @@
 .board {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--s3);
 }
 
 .board-toolbar {
@@ -567,7 +547,7 @@
 .board-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--s4);
   align-items: start;
 }
 
@@ -594,10 +574,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 8px;
-  margin-bottom: 6px;
+  padding: 3px var(--s2);
+  margin-bottom: var(--s1);
   border: 1px dashed var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background: var(--panel-2);
 }
 

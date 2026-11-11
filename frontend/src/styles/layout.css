@@ -1,5 +1,8 @@
 /* ------------------------------------------------------------------------- */
 /* 应用骨架                                                                   */
+/*                                                                            */
+/* 侧边栏与顶栏是"第一眼"的位置，也是最能体现瑞士风格的地方：                    */
+/* 用一条 2px 的竖线标记当前位置，比给菜单项套一个圆角胶囊高级得多。              */
 /* ------------------------------------------------------------------------- */
 
 .app {
@@ -13,126 +16,151 @@
   width: var(--sidebar);
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 20px 14px;
-  background: linear-gradient(180deg, rgba(17, 24, 35, 0.96), rgba(10, 15, 23, 0.96));
+  gap: var(--s5);
+  padding: var(--s5) var(--s3);
+  background: var(--bg-elevated);
   border-right: 1px solid var(--border-soft);
-  backdrop-filter: blur(12px);
   z-index: 30;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 8px 14px;
+  gap: var(--s3);
+  padding: 0 var(--s2) var(--s4);
   border-bottom: 1px solid var(--border-soft);
 }
 
+/* 品牌标记：方形 + 细边框 + 等宽字。不用渐变色块和发光阴影 */
 .brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  color: #fff;
+  background: var(--text);
+  color: var(--bg);
   font-weight: 700;
+  font-size: var(--fs-md);
   font-family: var(--mono);
-  box-shadow: 0 8px 24px rgba(91, 140, 255, 0.35);
+  letter-spacing: -0.04em;
+  flex: 0 0 auto;
 }
 
 .brand-name {
-  font-size: 15px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  letter-spacing: -0.01em;
   line-height: 1.2;
 }
 
 .brand-sub {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text-faint);
   font-family: var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  margin-top: 2px;
 }
 
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 1px;
   overflow-y: auto;
+  /* 让滚动条贴着右边缘，不挤压文字 */
+  margin: 0 calc(var(--s3) * -1);
+  padding: 0 var(--s3);
 }
 
 .nav-section {
-  margin: 14px 10px 6px;
+  margin: var(--s5) var(--s2) var(--s2);
   font-size: 10px;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--text-faint);
+  font-weight: 600;
 }
 
+/* 导航项：靠左对齐的文本 + 左侧 2px 指示条，无胶囊背景 */
 .nav-item {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
-  border-radius: var(--radius-sm);
+  gap: var(--s3);
+  padding: 7px var(--s2);
+  border-radius: 0;
+  border: 0;
   color: var(--text-dim);
-  font-size: 13.5px;
+  font-size: var(--fs-md);
   transition:
-    background 0.15s,
-    color 0.15s;
-  border: 1px solid transparent;
+    color 0.12s ease,
+    background 0.12s ease;
 }
 
 .nav-item:hover {
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(255, 255, 255, 0.03);
   color: var(--text);
   text-decoration: none;
 }
 
+/* 选中态：2px 竖线 + 白字。位置由这条线暗示，不需要背景块 */
 .nav-item.active {
-  color: #fff;
-  background: var(--accent-soft);
-  border-color: rgba(91, 140, 255, 0.28);
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.045);
+  font-weight: 500;
+}
+
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--text);
 }
 
 .nav-item svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   flex: 0 0 auto;
-  opacity: 0.9;
+  opacity: 0.8;
+}
+
+.nav-item.active svg {
+  opacity: 1;
 }
 
 .sidebar-foot {
   margin-top: auto;
-  padding-top: 14px;
+  padding-top: var(--s4);
   border-top: 1px solid var(--border-soft);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--s2);
 }
 
 .user-chip {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px;
-  border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.025);
+  gap: var(--s2);
+  padding: var(--s1);
+  border-radius: var(--radius);
 }
 
 .avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius);
   display: grid;
   place-items: center;
-  font-size: 12px;
-  font-weight: 700;
-  background: linear-gradient(135deg, #34507a, #243654);
-  color: #cfe0ff;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-family: var(--mono);
+  background: var(--panel-3);
+  border: 1px solid var(--border-soft);
+  color: var(--text-dim);
 }
 
 .user-meta {
@@ -141,19 +169,19 @@
 }
 
 .user-name {
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .user-role {
-  font-size: 10.5px;
+  font-size: 10px;
   color: var(--text-faint);
   font-family: var(--mono);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
 }
 
 .main {
@@ -164,6 +192,7 @@
   flex-direction: column;
 }
 
+/* 顶栏：纯色 + 1px 下边框。去掉毛玻璃，它只是噪音 */
 .topbar {
   position: sticky;
   top: 0;
@@ -171,33 +200,33 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 14px 26px;
-  background: rgba(8, 11, 17, 0.78);
+  gap: var(--s4);
+  padding: var(--s3) var(--s6);
+  background: var(--bg);
   border-bottom: 1px solid var(--border-soft);
-  backdrop-filter: blur(14px);
 }
 
 .page-title {
-  font-size: 17px;
-  font-weight: 650;
+  font-size: var(--fs-lg);
+  font-weight: 500;
+  letter-spacing: -0.02em;
 }
 
 .page-sub {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-faint);
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--s2);
 }
 
 .content {
-  padding: 22px 26px 56px;
-  max-width: 1560px;
+  padding: var(--s6);
+  max-width: 1680px;
   width: 100%;
   margin: 0 auto;
 }

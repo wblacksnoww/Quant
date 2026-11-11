@@ -1,35 +1,79 @@
 /* ------------------------------------------------------------------------- */
-/* 设计令牌                                                                   */
+/* 设计令牌 —— 瑞士网格（International Typographic Style）                     */
+/*                                                                            */
+/* 三条纪律，改样式前先读：                                                     */
+/*                                                                            */
+/* 1. 层级靠「字号 / 字重 / 留白」建立，不靠颜色和阴影。                        */
+/*    所以这里只有一套中性灰阶 + 一个强调色，彩色只出现在语义处（涨跌、警告）。   */
+/* 2. 网格是 8px 基线，间距只能取 --s1 ~ --s8。不要写 15px / 22px 这类裸值。    */
+/* 3. 圆角 3px、1px 细线、无渐变、无投影。装饰越少，密度越高的界面越耐看。      */
 /* ------------------------------------------------------------------------- */
 
 :root {
-  --bg: #080b11;
-  --bg-elevated: #0d121b;
-  --panel: #111823;
-  --panel-2: #151e2c;
-  --panel-3: #1a2434;
-  --border: #233044;
-  --border-soft: #1a2434;
-  --text: #e7eef9;
-  --text-dim: #9aabc3;
-  --text-faint: #6b7c94;
-  --accent: #5b8cff;
-  --accent-2: #8b6cff;
-  --accent-soft: rgba(91, 140, 255, 0.14);
-  --up: #ff5d6c;
-  --up-soft: rgba(255, 93, 108, 0.12);
-  --down: #2ecc8f;
-  --down-soft: rgba(46, 204, 143, 0.12);
-  --warn: #f0b90b;
-  --warn-soft: rgba(240, 185, 11, 0.12);
-  --radius: 12px;
-  --radius-sm: 8px;
-  --shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+  /* --- 表面：中性近黑，不带蓝调 --------------------------------------- */
+  /* 旧色值是 #080b11（偏蓝的深蓝黑），配蓝紫渐变会有"AI 生成感"。          */
+  /* 改成纯中性灰阶后，涨跌红绿与强调色才有对比度可言。                     */
+  --bg: #0a0a0b;
+  --bg-elevated: #0e0e10;
+  --panel: #121214;
+  --panel-2: #171719;
+  --panel-3: #1d1d20;
+
+  /* --- 线：瑞士风格的主角，用透明度而非实色，才能叠在任何表面上 ---------- */
+  --border: rgba(255, 255, 255, 0.13);
+  --border-soft: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.22);
+
+  /* --- 文字：暖白而非纯白，避免刺眼；三档足够拉开层级 -------------------- */
+  --text: #f3f3f0;
+  --text-dim: #a4a49e;
+  --text-faint: #6c6c67;
+
+  /* --- 强调：冷钴蓝，只用于焦点环、链接、图表主线、选中态 ---------------- */
+  /* 主按钮不用它 —— 见 .btn-primary 的反色处理。                           */
+  --accent: #6b7cf5;
+  --accent-2: #8b97ff;
+  --accent-soft: rgba(107, 124, 245, 0.1);
+
+  /* --- 语义色：涨红跌绿（A 股口径），不参与品牌表达 ---------------------- */
+  --up: #ff5a5f;
+  --up-soft: rgba(255, 90, 95, 0.1);
+  --down: #29c47b;
+  --down-soft: rgba(41, 196, 123, 0.1);
+  --warn: #e0a44a;
+  --warn-soft: rgba(224, 164, 74, 0.1);
+
+  /* --- 形状：3px 是"方形但有打磨"，0 太硬、8px 太软 ---------------------- */
+  --radius: 3px;
+  --radius-sm: 3px;
+  --radius-pill: 999px;
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.03);
+  --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.5);
+
+  /* --- 间距：8px 基线。所有 padding/gap/margin 都从这里取 ---------------- */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+
+  /* --- 字号：严格的六级阶梯，不出现 12.5 / 13.5 这类中间值 -------------- */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-base: 14px;
+  --fs-lg: 18px;
+  --fs-xl: 24px;
+  --fs-2xl: 32px;
+
   --sidebar: 232px;
   --mono: ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
   --sans:
-    ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Noto Sans SC', ui-sans-serif, sans-serif;
 }
 
 * {
@@ -44,27 +88,32 @@ body,
 
 body {
   margin: 0;
-  background:
-    radial-gradient(1200px 600px at 12% -10%, rgba(91, 140, 255, 0.09), transparent 60%),
-    radial-gradient(900px 500px at 100% 0%, rgba(139, 108, 255, 0.07), transparent 55%), var(--bg);
+  /* 无渐变、无光晕：底色本身就是设计。之前那两层 radial-gradient 是"AI 味"最重的一处 */
+  background: var(--bg);
   color: var(--text);
   font-family: var(--sans);
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  letter-spacing: -0.006em;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 a {
-  color: var(--accent);
+  color: var(--text);
   text-decoration: none;
+  text-underline-offset: 2px;
 }
 
 a:hover {
+  color: var(--accent-2);
   text-decoration: underline;
+  text-decoration-thickness: 1px;
 }
 
 ::selection {
-  background: rgba(91, 140, 255, 0.35);
+  background: var(--accent);
+  color: #fff;
 }
 
 ::-webkit-scrollbar {
@@ -73,9 +122,14 @@ a:hover {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #26344a;
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 999px;
   border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
   background-clip: padding-box;
 }
 
@@ -88,12 +142,20 @@ h2,
 h3,
 h4 {
   margin: 0;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  /* 瑞士风格：标题偏轻（500），靠尺寸和留白建立权重，而非加粗 */
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
 }
 
 p {
   margin: 0;
+}
+
+/* 键盘焦点统一走强调色细环；鼠标点击不显示，保持界面干净 */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 button,
@@ -102,4 +164,5 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+  letter-spacing: inherit;
 }

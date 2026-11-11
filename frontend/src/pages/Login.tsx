@@ -119,12 +119,9 @@ export function Login() {
 
   return (
     <div className="login-page">
-      <div className="login-orb login-orb-a" />
-      <div className="login-orb login-orb-b" />
-
       <form className="login-card" onSubmit={mode === 'login' ? submitLogin : submitRegister}>
         <div className="login-brand">
-          <div className="brand-mark" style={{ width: 42, height: 42, borderRadius: 12, fontSize: 18 }}>
+          <div className="brand-mark" style={{ width: 40, height: 40, borderRadius: 3, fontSize: 17 }}>
             Q
           </div>
           <div>
