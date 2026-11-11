@@ -232,7 +232,7 @@ export function DashboardPage() {
                       </thead>
                       <tbody>
                         {cache.map((item) => (
-                          <tr key={item.symbol}>
+                          <tr key={item.file ?? item.symbol}>
                             <td className="strong mono">{item.symbol}</td>
                             <td className="right num">{item.rows.toLocaleString('zh-CN')}</td>
                             <td className="tiny faint">{item.start ?? '—'}</td>

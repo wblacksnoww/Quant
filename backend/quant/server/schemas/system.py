@@ -56,6 +56,8 @@ class DataCacheOut(BaseModel):
     symbol: str
     code: str = ""
     market: str = "CN"
+    # 同一标的可能有多个周期的缓存文件（日线 / 分钟线），symbol 不足以做主键
+    file: str = ""
     rows: int
     start: str | None
     end: str | None

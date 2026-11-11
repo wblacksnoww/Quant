@@ -187,6 +187,8 @@ export interface DataCacheItem {
   symbol: string
   code?: string
   market?: string
+  /** 缓存文件名：同一标的不同周期会有多份，列表用它做唯一键 */
+  file?: string
   rows: number
   start: string | null
   end: string | null
