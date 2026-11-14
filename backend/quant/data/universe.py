@@ -147,10 +147,15 @@ def load_prices(
     *,
     workers: int = 6,
     min_rows: int = 60,
+    amount_store=None,
 ) -> tuple[pd.DataFrame, dict]:
     """并发读本地缓存，返回因子引擎要的长表。
 
     :param min_rows: 有效行数下限，低于此值的标的剔除（次新股、长期停牌）
+    :param amount_store: 成交额真值库。给了就在**逐只构造时**把 ``amount``
+        换掉——不要事后对整个长表做一次 replace：520 万行的第二份副本
+        加上 float64 掩码正好能顶穿 4GB 地址空间（实测 `Unable to allocate
+        39.8 MiB`），而按标的替换只多几 MB。
     :param workers: 并发数。默认 6 而不是 16——pyarrow 读 parquet 自己还会
         起线程池，容器里 `ulimit -v`/pid 上限不宽裕时，16 路并发会撞上
         `Failed to launch worker thread: Resource temporarily unavailable`，
@@ -172,6 +177,15 @@ def load_prices(
     frames: list[pd.DataFrame] = []
     missing: list[str] = []
     thin: list[str] = []
+
+    amount_wide = None
+    if amount_store is not None:
+        try:
+            amount_wide = amount_store.wide(start=start_ts, end=end_ts)
+        except Exception as exc:  # noqa: BLE001 - 真值库坏了不该让行情读不出来
+            log.warning("成交额真值库不可用，退回估算口径: %s", exc)
+        if amount_wide is not None and amount_wide.shape[0] == 0:
+            amount_wide = None
 
     def one(symbol: str) -> tuple[str, pd.DataFrame | None]:
         try:
@@ -198,12 +212,19 @@ def load_prices(
             # 用 numpy 数组直接建表，绕开 arrow 字符串索引的 setitem 路径。
             # 数值列一律 float32：520 万行 × 3 列，float64 要 125 MB、float32 只要 62 MB，
             # 而价格/成交额的有效位数远低于 7 位，float32 对因子排序没有影响。
+            amounts = cached["amount"].to_numpy(dtype=np.float32, copy=True)[mask]
+            if amount_wide is not None and symbol in amount_wide.columns:
+                picked = dates.to_numpy()[mask]
+                pos = amount_wide.index.get_indexer(picked)
+                real = np.where(pos >= 0, amount_wide[symbol].to_numpy()[np.maximum(pos, 0)], np.nan)
+                fill = np.isfinite(real) & (real > 0) & (amounts <= 0)
+                amounts[fill] = real[fill].astype(np.float32)
             frames.append(
                 pd.DataFrame(
                     {
                         "date": dates.to_numpy()[mask],
                         "close": cached["close"].to_numpy(dtype=np.float32)[mask],
-                        "amount": cached["amount"].to_numpy(dtype=np.float32)[mask],
+                        "amount": amounts,
                         "volume": cached["volume"].to_numpy(dtype=np.float32)[mask],
                         "symbol": np.full(n, symbol, dtype=object),
                     }
@@ -235,10 +256,48 @@ def load_prices(
     }
 
 
+def trading_days(store: DataStore, symbol: str | None = None) -> list[pd.Timestamp]:
+    """本地行情里的交易日列表（升序）。
+
+    不单独维护日历表：任一长历史标的的日期序列就是交易日集合，且与行情缓存
+    的停牌口径天然一致。默认取缓存里行数最多的标的（通常是主板老票），
+    避免拿到次新股那种只有几十行的序列。
+
+    :param symbol: 指定标的；``None`` 时自动挑一个"最完整"的
+    """
+    from .store import DataStore as _DataStore  # noqa: PLC0415 - 仅为类型标注清晰
+
+    assert isinstance(store, _DataStore)
+    candidates = [symbol] if symbol else cached_symbols(store)
+    if not candidates:
+        return []
+    if symbol:
+        picked = [symbol]
+    else:
+        # 用文件名猜"老票"：主板 60/00 开头的代码上市最久，行数最多。
+        # 逐个读文件太贵（5000 次 IO），按代码前缀挑几个候选再比行数。
+        preferred = [s for s in candidates if s.startswith(("CN:60", "CN:00"))][:20] or candidates[:20]
+        picked = preferred
+
+    best: list[pd.Timestamp] = []
+    for cand in picked:
+        try:
+            frame = store._load(parse_instrument(cand))  # noqa: SLF001 - 只读
+        except Exception:  # noqa: BLE001 - 单个文件坏了不影响
+            continue
+        if frame is None or len(frame) == 0:
+            continue
+        dates = list(pd.to_datetime(frame["date"]))
+        if len(dates) > len(best):
+            best = dates
+    return sorted(best)
+
+
 __all__ = [
     "DEFAULT_WORKERS",
     "cached_symbols",
     "load_prices",
     "sync_prices",
+    "trading_days",
     "universe_from_fundamental",
 ]

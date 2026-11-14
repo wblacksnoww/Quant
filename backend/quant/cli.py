@@ -16,6 +16,7 @@ quant user create ...        创建用户
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import logging
 import os
@@ -383,8 +384,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="只打印将要发生的变更，不写库")
     p.set_defaults(func=news)
 
-    p = sub.add_parser("data", help="数据维护：基本面同步 / 全市场行情 / 覆盖度")
-    p.add_argument("action", choices=["sync", "prices", "coverage"])
+    p = sub.add_parser("data", help="数据维护：基本面 / 行情 / 估值股本 / 深度财务 / 成交额")
+    p.add_argument(
+        "action",
+        choices=["sync", "prices", "valuation", "financial", "amount", "coverage"],
+        help=(
+            "sync=业绩报表；prices=全市场日线；valuation=月度估值/股本快照；"
+            "financial=三张报表算深度指标；amount=成交额真值；coverage=覆盖度体检"
+        ),
+    )
+    p.add_argument(
+        "--freq",
+        choices=["monthly", "weekly", "quarterly", "daily"],
+        default="monthly",
+        help="valuation 的快照频率（月度即可：股本一年才变几次）",
+    )
     p.add_argument("--start-year", type=int, default=2018, help="基本面起始年份（按报告期）")
     p.add_argument("--end-year", type=int, help="基本面结束年份，默认今年")
     p.add_argument("--force", action="store_true", help="重拉已入库的期次（补录延迟披露的公司）")
@@ -543,9 +557,7 @@ def data(args: argparse.Namespace) -> int:
             fetcher = sina_daily_cn
 
         print(f"同步 {len(symbols)} 只标的日线 {start} ~ {end}，并发 {args.workers}，源 {args.source}")
-        result = sync_prices(
-            service.store, symbols, start, end, workers=args.workers, fetcher=fetcher
-        )
+        result = sync_prices(service.store, symbols, start, end, workers=args.workers, fetcher=fetcher)
         print(
             f"完成：成功 {result['ok']}，跳过 {result['skipped']}，失败 {result['failed']}，"
             f"新增 {result['rows']} 行"
@@ -554,15 +566,113 @@ def data(args: argparse.Namespace) -> int:
             print(f"  [FAIL] {item['symbol']}: {item['error']}")
         return 0 if result["failed"] == 0 else 1
 
+    if args.action == "valuation":
+        import pandas as pd
+
+        from quant.config import get_settings
+        from quant.data.universe import trading_days
+        from quant.data.valuation_store import ValuationStore, period_ends
+        from quant.server.context import build_data_service
+
+        service = build_data_service(get_settings())
+        days = trading_days(service.store)
+        if not days:
+            print("本地没有行情缓存。先跑 `quant data prices`。", file=sys.stderr)
+            return 2
+        dates = period_ends(days, args.freq)
+        if args.start:
+            dates = [d for d in dates if d >= pd.Timestamp(args.start)]
+        if args.end:
+            dates = [d for d in dates if d <= pd.Timestamp(args.end)]
+        store = ValuationStore()
+        print(
+            f"同步估值/股本快照 {len(dates)} 期（{args.freq}），"
+            f"{dates[0].date() if dates else '-'} ~ {dates[-1].date() if dates else '-'}"
+        )
+        result = store.sync(dates, force=args.force)
+        print(
+            f"完成：拉取 {result['fetched']} 期，跳过 {result['skipped']} 期，"
+            f"新增 {result['rows_added']} 行，累计 {result['rows_total']} 行"
+        )
+        for item in result["failures"][:10]:
+            print(f"  [FAIL] {item['date']}: {item['error']}")
+        cov = store.coverage()
+        print(
+            f"覆盖 {cov['symbols']} 只 × {cov['dates']} 期（{cov.get('start')}~{cov.get('end')}），"
+            f"每期约 {cov.get('rows_per_date_median')} 行，股本缺失 {cov.get('shares_null_ratio')}"
+        )
+        return 0 if not result["failures"] else 1
+
+    if args.action == "financial":
+        from quant.data.financial_store import FinancialStore
+        from quant.data.fundamental_store import FundamentalStore
+
+        fund = FundamentalStore()
+        store = FinancialStore(announce_source=fund)
+        print(f"同步深度财务（三张报表）{args.start_year}~{args.end_year or '今年'}")
+        result = store.sync(args.start_year, args.end_year, force=args.force)
+        print(
+            f"完成：拉取 {result['periods_fetched']} 期，跳过 {result['periods_skipped']} 期，"
+            f"新增 {result['rows_added']} 行，累计 {result['rows_total']} 行"
+        )
+        for item in result["failures"][:10]:
+            print(f"  [FAIL] {item['report_date']}: {item['error']}")
+        cov = store.coverage()
+        print(
+            f"覆盖 {cov['symbols']} 只 × {cov['periods']} 期（{cov.get('start')}~{cov.get('end')}），"
+            f"口径 {cov['pit_source']}"
+        )
+        print("  缺失率：" + "，".join(f"{k} {v:.1%}" for k, v in cov["metric_null_ratio"].items()))
+        return 0 if not result["failures"] else 1
+
+    if args.action == "amount":
+        from quant.config import get_settings
+        from quant.data.amount_store import AmountStore
+        from quant.data.universe import cached_symbols
+        from quant.server.context import build_data_service
+
+        service = build_data_service(get_settings())
+        symbols = (
+            [s.strip() for s in args.symbols.split(",") if s.strip()]
+            if args.symbols
+            else cached_symbols(service.store)
+        )
+        if not symbols:
+            print("没有可取的目标。先跑 `quant data prices`。", file=sys.stderr)
+            return 2
+        if args.limit:
+            symbols = symbols[: args.limit]
+        end = date.fromisoformat(args.end) if args.end else date.today()
+        start = date.fromisoformat(args.start) if args.start else end - timedelta(days=365 * args.years)
+        store = AmountStore()
+        print(f"同步成交额真值 {len(symbols)} 只 {start} ~ {end}，并发 {args.workers}")
+        # 搜狐单只一次请求给全历史，并发 2 就够；再高会触发 503。
+        result = store.sync(symbols, start, end, workers=min(args.workers, 4), force=args.force)
+        print(
+            f"完成：成功 {result['ok']}，跳过 {result['skipped']}，失败 {result['failed']}，"
+            f"累计 {result['rows']} 行"
+        )
+        for item in result["failures"][:10]:
+            print(f"  [FAIL] {item['symbol']}: {item['error']}")
+        cov = store.coverage()
+        print(
+            f"覆盖 {cov['symbols']} 只 × {cov['dates']} 个交易日（{cov.get('start')}~{cov.get('end')}），"
+            f"中位 {cov.get('rows_per_symbol_median')} 行/只"
+        )
+        return 0 if result["failed"] == 0 else 1
+
     if args.action == "coverage":
         from quant.config import get_settings
+        from quant.data.amount_store import AmountStore
+        from quant.data.financial_store import FinancialStore
         from quant.data.fundamental_store import FundamentalStore
         from quant.data.universe import cached_symbols
+        from quant.data.valuation_store import ValuationStore
         from quant.server.context import build_data_service
 
         fund = FundamentalStore()
         cov = fund.coverage()
-        print("== 基本面 ==\n")
+        print("== 基本面（业绩报表）==\n")
         if cov["rows"] == 0:
             print("  空。运行 `quant data sync` 拉取。")
             return 0
@@ -586,6 +696,49 @@ def data(args: argparse.Namespace) -> int:
         gap = universe_symbols_gap(fund, cached)
         if gap:
             print(f"  ⚠ 有 {len(gap)} 只标的在基本面库里但没有行情缓存，跑 `quant data prices` 补齐")
+
+        print("\n== 估值/股本 ==\n")
+        vcov = ValuationStore().coverage()
+        if vcov["rows"] == 0:
+            print("  空。运行 `quant data valuation` 拉取（月度快照约 5 分钟）。")
+        else:
+            print(
+                f"  {vcov['symbols']} 只 × {vcov['dates']} 期 / {vcov['rows']} 行"
+                f"（{vcov.get('start')}~{vcov.get('end')}）"
+            )
+            print(
+                f"  每期约 {vcov.get('rows_per_date_median')} 行，股本缺失率 {vcov.get('shares_null_ratio'):.2%}"
+            )
+
+        print("\n== 深度财务（三张报表）==\n")
+        fcov = FinancialStore(announce_source=None).coverage()
+        if fcov["rows"] == 0:
+            print("  空。运行 `quant data financial` 拉取（35 期约 7 分钟）。")
+        else:
+            print(
+                f"  {fcov['symbols']} 只 × {fcov['periods']} 期 / {fcov['rows']} 行"
+                f"（{fcov.get('start')}~{fcov.get('end')}）"
+            )
+            print(f"  口径 {fcov['pit_source']}")
+            print("  缺失率：" + "，".join(f"{k} {v:.1%}" for k, v in fcov["metric_null_ratio"].items()))
+
+        print("\n== 成交额真值 ==\n")
+        acov = AmountStore().coverage()
+        if acov["rows"] == 0:
+            print("  空。运行 `quant data amount` 拉取（5000 只约 20 分钟）。")
+        else:
+            print(
+                f"  {acov['symbols']} 只 × {acov['dates']} 个交易日 / {acov['rows']} 行"
+                f"（{acov.get('start')}~{acov.get('end')}）"
+            )
+            print(
+                f"  中位 {acov.get('rows_per_symbol_median')} 行/只，"
+                f"累计成交额 {acov.get('amount_sum_yi', 0) / 1e4:.0f} 万亿元"
+            )
+            if acov["symbols"] < len(cached):
+                print(
+                    f"  ⚠ 还有 {len(cached) - acov['symbols']} 只没有成交额，重跑 `quant data amount` 增量补齐"
+                )
         return 0
 
     print(f"未知操作 {args.action}", file=sys.stderr)
@@ -655,20 +808,30 @@ def factor(args: argparse.Namespace) -> int:
         print(f"股票池按营收取前 {len(picked)} 只（共 {len(symbols)} 只有缓存）")
         symbols = picked
 
-    prices, stat = load_prices(service.store, symbols, start, end)
+    from quant.data.amount_store import AmountStore
+
+    amount_cov = AmountStore().coverage()
+    prices, stat = load_prices(
+        service.store, symbols, start, end, amount_store=AmountStore() if amount_cov["rows"] else None
+    )
     print(
-        f"行情：{stat['loaded']}/{stat['symbols']} 只可用，缺缓存 {stat['missing']}，"
-        f"样本不足 {stat['thin']}"
+        f"行情：{stat['loaded']}/{stat['symbols']} 只可用，缺缓存 {stat['missing']}，样本不足 {stat['thin']}"
     )
     if len(prices) == 0:
         print("没有可用行情。", file=sys.stderr)
         return 2
+
+    if amount_cov["rows"]:
+        print(f"成交额：已用真值覆盖（{amount_cov['symbols']} 只 / {amount_cov['rows']} 行）")
+    else:
+        print("成交额：无真值库，流动性因子用估算口径（`quant data amount` 可补）")
 
     # 调仓日：每 rebalance 个交易日取一天，基本面面板只需要这些点
     trade_dates = pd.DatetimeIndex(sorted(prices["date"].unique()))
     rebalance_dates = trade_dates[:: max(1, args.rebalance)]
     # 只取因子真正要用的列：name/industry/period 这些字符串列在 200 个调仓日
     # × 5000 只的规模下会让面板多出几百 MB，而因子层一个都用不上。
+    deep_panel = pd.DataFrame()
     fund_panel = (
         fund.panel(
             rebalance_dates,
@@ -680,7 +843,66 @@ def factor(args: argparse.Namespace) -> int:
     if len(fund_panel) == 0:
         print("基本面为空，估值/质量/成长因子会被跳过。跑 `quant data sync` 补。", file=sys.stderr)
 
-    ctx = build_context(prices, fund_panel)
+    # 深度财务：与业绩报表同主键，直接拼成一张表，引擎只按列名取用。
+    from quant.data.financial_store import FinancialStore
+
+    fin_store = FinancialStore(announce_source=None)
+    if len(fin_store.load()):
+        deep = fin_store.panel(
+            rebalance_dates,
+            columns=[
+                "roa",
+                "roe_deep",
+                "net_margin",
+                "debt_ratio",
+                "asset_turnover",
+                "ocf_to_profit",
+                "accrual_deep",
+                "rev_yoy",
+                "profit_yoy",
+                "equity_growth",
+            ],
+        )
+        if len(deep):
+            deep_panel = deep
+            print(f"深度财务：{len(deep)} 行面板已就绪")
+    else:
+        print(
+            "深度财务为空，ROA/负债率/周转/同比类因子会被跳过。跑 `quant data financial` 补。",
+            file=sys.stderr,
+        )
+
+    # 估值/股本：市值、真实换手、交易所口径的 PE/PB/PS/PCF。
+    from quant.data.valuation_store import ValuationStore
+
+    val_store = ValuationStore()
+    val_panel = (
+        val_store.panel(
+            rebalance_dates,
+            columns=[
+                "total_shares",
+                "free_shares",
+                "total_mcap",
+                "free_mcap",
+                "pe_ttm",
+                "pb",
+                "ps_ttm",
+                "pcf_ttm",
+            ],
+        )
+        if len(val_store.load())
+        else pd.DataFrame()
+    )
+    if len(val_panel):
+        print(f"估值/股本：{len(val_panel)} 行面板已拼入")
+    else:
+        print("估值/股本为空，规模与市值类因子会被跳过。跑 `quant data valuation` 补。", file=sys.stderr)
+
+    ctx = build_context(prices, fund_panel, val_panel, deep=deep_panel)
+    # 长表在 ctx 构造后就没用了：520 万行 × 5 列占 200MB+，后面 36 个因子矩阵
+    # 还要再吃几百 MB，不主动释放就是"明明够用却报 Unable to allocate"。
+    del prices
+    gc.collect()
     computed = compute(
         ctx,
         names=args.factors.split(",") if args.factors else None,
@@ -700,12 +922,15 @@ def factor(args: argparse.Namespace) -> int:
     fwd = forward_returns(ctx.close, horizon=args.horizon)
     report = factor_report(wide, fwd, n_groups=args.groups)
 
-    print(f"\n区间 {trade_dates[0].date()} ~ {trade_dates[-1].date()}，"
-          f"前瞻 {args.horizon} 日，{len(wide)} 个因子\n")
+    print(
+        f"\n区间 {trade_dates[0].date()} ~ {trade_dates[-1].date()}，"
+        f"前瞻 {args.horizon} 日，{len(wide)} 个因子\n"
+    )
     header = f"{'因子':<16}{'IC':>8}{'ICIR':>8}{'t':>8}{'胜率':>8}{'多空年化':>10}{'单调性':>8}{'换手':>8}"
     print(header)
     print("-" * len(header) * 2)
     for item in report["factors"]:
+
         def fmt(value, spec=".4f", scale=1.0, suffix=""):
             return f"{value * scale:{spec}}{suffix}" if value is not None else "—"
 
@@ -721,7 +946,9 @@ def factor(args: argparse.Namespace) -> int:
         )
 
     if args.json:
-        Path(args.json).write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        Path(args.json).write_text(
+            json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
+        )
         print(f"\n明细已写入 {args.json}")
     return 0
 

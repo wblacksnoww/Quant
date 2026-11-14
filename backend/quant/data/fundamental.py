@@ -43,6 +43,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable, Sequence
 from datetime import date, timedelta
 from typing import Any
 
@@ -365,8 +366,10 @@ def _recompute_pit(
 ) -> pd.DataFrame:
     """按 ``report_date`` 与公告日列重算可用日；``announce_col`` 为空表示全走兜底。"""
     rd = pd.Timestamp(frame["report_date"].iloc[0]).date()
-    raw_ann = frame[announce_col] if announce_col and announce_col in frame.columns else pd.Series(
-        [pd.NaT] * len(frame), index=frame.index
+    raw_ann = (
+        frame[announce_col]
+        if announce_col and announce_col in frame.columns
+        else pd.Series([pd.NaT] * len(frame), index=frame.index)
     )
 
     avails: list[date] = []
@@ -390,7 +393,9 @@ def _recompute_pit(
 # --------------------------------------------------------------------------- #
 
 
-def as_of_frame(all_rows: pd.DataFrame, asof: date | str | pd.Timestamp, symbol: str | None = None) -> pd.DataFrame:
+def as_of_frame(
+    all_rows: pd.DataFrame, asof: date | str | pd.Timestamp, symbol: str | None = None
+) -> pd.DataFrame:
     """取「在 ``asof`` 这天已知的最新一期」基本面。
 
     每个标的挑 ``available_at <= asof`` 里 ``report_date`` 最大的一行。
@@ -413,6 +418,70 @@ def as_of_frame(all_rows: pd.DataFrame, asof: date | str | pd.Timestamp, symbol:
 
     idx = known.groupby("symbol")["report_date"].idxmax()
     return known.loc[idx].sort_values("symbol").reset_index(drop=True)
+
+
+def pit_panel(
+    base: pd.DataFrame,
+    dates: Sequence[date | str | pd.Timestamp],
+    *,
+    symbols: Iterable[str] | None = None,
+    columns: Sequence[str] | None = None,
+    keep_meta: bool = True,
+) -> pd.DataFrame:
+    """把「带 ``available_at`` 的长表」摊成 ``(date, symbol)`` 面板。
+
+    这是所有 PIT 面板（基本面、深度财务、股本/估值）共用的切片逻辑：对每个
+    目标日期取当时**已知**的最新一期。抽出来是为了让三张表的 as-of 口径完全
+    一致——三处各写一遍，早晚会有一处写成 ``<= report_date`` 而引入前视。
+
+    :param base: 需含 ``symbol`` / ``report_date`` / ``available_at``
+    :param columns: 只保留这些指标列；``None`` 表示全部（并附带 meta 列）
+    :param keep_meta: 是否保留 ``available_at`` / ``pit_source``
+    :returns: 列 ``date`` / ``symbol`` / ``report_date`` + 指标列
+    """
+    empty = pd.DataFrame(columns=["date", "symbol", "report_date"])
+    if base is None or len(base) == 0:
+        return empty
+    if symbols is not None:
+        base = base[base["symbol"].isin(set(symbols))]
+        if len(base) == 0:
+            return empty
+
+    wanted = pd.DatetimeIndex(pd.to_datetime(list(dates))).unique().sort_values()
+    right = base.sort_values("available_at")
+
+    # 先定好要哪些列，**在每个快照上就裁掉**，而不是拼完再裁。全市场面板是
+    # 1000+ 调仓日 × 5000 只，每块都带 name/industry 这些字符串列时，concat
+    # 的临时副本会到几百 MB，4GB 地址空间很容易被打穿。
+    keep = ["date", "symbol", "report_date"]
+    extra = [c for c in (columns or []) if c in base.columns and c not in keep]
+    keep.extend(extra)
+    if not columns and keep_meta:
+        for meta in ("available_at", "pit_source"):
+            if meta in base.columns:
+                keep.append(meta)
+
+    chunks: list[pd.DataFrame] = []
+    for ts in wanted:
+        snap = as_of_frame(right[right["available_at"] <= ts], ts)
+        if len(snap) == 0:
+            continue
+        snap = snap[[c for c in keep if c in snap.columns]].copy()
+        snap.insert(0, "date", ts)
+        chunks.append(snap)
+    if not chunks:
+        return empty
+    out = pd.concat(chunks, ignore_index=True)
+    # 指标列统一 float32：面板规模是「调仓日 × 5000 只 × 十几列」，float64 在
+    # 拼装 + merge 时的临时副本能到几百 MB，正好顶穿 4GB 地址空间。财务比率的
+    # 有效位数远低于 7 位，float32 对排序没有影响（与因子矩阵同一套理由）。
+    numerics = [
+        c for c in out.columns if c not in ("date", "symbol", "report_date", "available_at", "pit_source")
+    ]
+    for col in numerics:
+        if pd.api.types.is_float_dtype(out[col]):
+            out[col] = out[col].astype("float32")
+    return out
 
 
 __all__ = [
