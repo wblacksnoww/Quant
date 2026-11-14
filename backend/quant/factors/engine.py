@@ -68,8 +68,11 @@ class FactorContext:
     amount: pd.DataFrame
     volume: pd.DataFrame
     fund: pd.DataFrame = field(default_factory=pd.DataFrame)
+    val: pd.DataFrame = field(default_factory=pd.DataFrame)
+    deep: pd.DataFrame = field(default_factory=pd.DataFrame)
     amount_estimated: bool = False
     _fund_cache: dict[str, pd.DataFrame] = field(default_factory=dict, repr=False)
+    _val_cache: dict[str, pd.DataFrame] = field(default_factory=dict, repr=False)
 
     # ------------------------------------------------------------------ #
     @property
@@ -92,23 +95,35 @@ class FactorContext:
         某天某只标的不在 ``fund`` 里（未上市或未披露）就是 NaN，绝不回填——
         回填等于用未来的报表填过去的空白。
         """
-        if column in self._fund_cache:
-            return self._fund_cache[column]
-        if self.fund is None or len(self.fund) == 0 or column not in self.fund.columns:
-            empty = pd.DataFrame(np.nan, index=self.close.index, columns=self.close.columns)
-            self._fund_cache[column] = empty
-            return empty
+        if column not in self._fund_cache:
+            source = self.fund
+            if source is None or column not in getattr(source, "columns", []):
+                source = self.deep  # 深度财务单独一段，不与业绩报表 merge
+            self._fund_cache[column] = self._long_wide(source, column)
+        return self._fund_cache[column]
 
-        wide = self.fund.pivot_table(index="date", columns="symbol", values=column, aggfunc="last")
+    def val_wide(self, column: str) -> pd.DataFrame:
+        """估值/股本指标 → wide 矩阵。
+
+        与 :meth:`fund_wide` 同一套展开逻辑：快照之间的日子向前填充（股本在这
+        期间没变），**绝不向后填充**。股本只在增发/送转时变，所以"用上个月的
+        股本"只会让市值慢半拍，不会引入未来信息。
+        """
+        if column not in self._val_cache:
+            self._val_cache[column] = self._long_wide(self.val, column)
+        return self._val_cache[column]
+
+    def _long_wide(self, long: pd.DataFrame, column: str) -> pd.DataFrame:
+        if long is None or len(long) == 0 or column not in long.columns:
+            return pd.DataFrame(np.nan, index=self.close.index, columns=self.close.columns)
+        wide = long.pivot_table(index="date", columns="symbol", values=column, aggfunc="last")
         wide = wide.reindex(index=self.close.index, columns=self.close.columns)
-        # 只在调仓日有值：中间日期向前填充是安全的（报表在这期间没变），
-        # 但**不能**向后填充——那会把未来的报表带回过去。
-        wide = wide.ffill()
-        self._fund_cache[column] = wide
-        return wide
+        return wide.ffill()
 
 
-def _matrix(series: pd.Series, row_idx: np.ndarray, col_idx: np.ndarray, shape: tuple[int, int]) -> pd.DataFrame:
+def _matrix(
+    series: pd.Series, row_idx: np.ndarray, col_idx: np.ndarray, shape: tuple[int, int]
+) -> pd.DataFrame:
     """把「行号 + 列号 + 值」直接铺进矩阵，绕开 pivot 的中间副本。
 
     pandas 的 ``pivot`` 在 pandas 3 里会先把数据整形成长表再展开，峰值内存
@@ -127,14 +142,22 @@ def _matrix(series: pd.Series, row_idx: np.ndarray, col_idx: np.ndarray, shape: 
 def build_context(
     prices: pd.DataFrame,
     fundamentals: pd.DataFrame | None = None,
+    valuation: pd.DataFrame | None = None,
     *,
+    deep: pd.DataFrame | None = None,
     start: str | None = None,
     end: str | None = None,
 ) -> FactorContext:
     """从长表行情构造 :class:`FactorContext`。
 
     :param prices: 列 ``date`` / ``symbol`` / ``close`` / ``amount`` / ``volume``
-    :param fundamentals: ``FundamentalStore.panel()`` 的输出（已 PIT 对齐）
+    :param fundamentals: ``FundamentalStore.panel()`` 的输出（已 PIT 对齐）。
+        深度财务（``FinancialStore.panel()``）可以直接拼进来——两者主键一致，
+        引擎只按列名取用。
+    :param valuation: ``ValuationStore.panel()`` 的输出（股本/市值/估值倍数）
+    :param deep: ``FinancialStore.panel()`` 的输出。**单独传而不是 merge 进
+        ``fundamentals``**：两段都拼成一张表会多出一份「242 个调仓日 × 5000 只
+        × 17 列」的副本，正是压垮 4GB 地址空间的那一根稻草。
 
     内存纪律（容器里 ``ulimit -v`` 常被限到 4GB，全市场行情长表本身就有 500 万行）：
 
@@ -167,9 +190,7 @@ def build_context(
     shape = (len(dates), len(columns))
 
     def mat(column: str) -> pd.DataFrame:
-        return pd.DataFrame(
-            _matrix(df[column], row_codes, col_codes, shape), index=dates, columns=columns
-        )
+        return pd.DataFrame(_matrix(df[column], row_codes, col_codes, shape), index=dates, columns=columns)
 
     close = mat("close").ffill()
     amount = mat("amount").fillna(0.0)
@@ -179,30 +200,61 @@ def build_context(
     # 用「成交量 × 收盘价 × 每手股数」近似，只在某一列**整列为 0** 时才启用，
     # 避免把真实成交额覆盖掉。逐列判断是因为同一次同步里可能混了不同数据源。
     lot = pd.Series({c: _lot_size(c) for c in close.columns})
-    missing = (amount.fillna(0) <= 0).all(axis=0)
-    amount_estimated = bool(missing.any())
+    missing = amount.fillna(0) <= 0
+    amount_estimated = bool(missing.to_numpy().any())
     if amount_estimated:
         approx = volume.mul(close).mul(lot, axis=1)
-        amount = amount.where(~missing.reindex(amount.columns, fill_value=False), approx)
+        amount = amount.where(~missing, approx)
         log.warning(
-            "成交额缺失（%d/%d 只），已按 成交量×收盘价×每手股数 估算。" "流动性因子的绝对值不可信，排序仍可用。",
-            int(missing.sum()),
-            len(missing),
+            "成交额缺失 %d 个「日期×标的」格（%.1f%%），已按 成交量×收盘价×每手股数 估算。"
+            "流动性因子的绝对值不可信，排序仍可用。",
+            int(missing.to_numpy().sum()),
+            100.0 * float(missing.to_numpy().mean()),
         )
 
-    fund = fundamentals if fundamentals is not None else pd.DataFrame()
-    if fund is not None and len(fund):
-        fund = fund.copy()
-        fund["date"] = pd.to_datetime(fund["date"])
-        coef = annualize_factor(fund["report_date"])
-        if "eps" in fund.columns:
-            fund["eps_ann"] = fund["eps"] * coef
-        if "ocfps" in fund.columns:
-            fund["ocfps_ann"] = fund["ocfps"] * coef
+    fund = _prepare_annual(fundamentals)
+    val = valuation if valuation is not None else pd.DataFrame()
+    if val is not None and len(val):
+        val = val.copy()
+        val["date"] = pd.to_datetime(val["date"])
+
+    deep_frame = _prepare_annual(deep)
 
     return FactorContext(
-        close=close, amount=amount, volume=volume, fund=fund, amount_estimated=amount_estimated
+        close=close,
+        amount=amount,
+        volume=volume,
+        fund=fund,
+        val=val,
+        deep=deep_frame,
+        amount_estimated=amount_estimated,
     )
+
+
+def _prepare_annual(frame: pd.DataFrame | None) -> pd.DataFrame:
+    """补年化列（``eps_ann`` / ``ocfps_ann`` / ``roa_ann`` / ``roe_deep_ann``）。
+
+    累计值的陷阱：一季报是 1~3 月累计，直接拿它的净利润算 ROA，截面排序就变成
+    "谁先披露"而不是"谁更赚钱"——这是最隐蔽的假信号。EPS/每股经营现金流、
+    ROA/ROE 这类「流量 ÷ 存量」的指标必须乘年化系数；净利率、负债率这种
+    「同一期间内的比值」则不需要。
+    """
+    if frame is None or len(frame) == 0:
+        return pd.DataFrame()
+    out = frame.copy()
+    out["date"] = pd.to_datetime(out["date"])
+    if "report_date" not in out.columns:
+        return out
+    coef = annualize_factor(out["report_date"])
+    for src, dst in (
+        ("eps", "eps_ann"),
+        ("ocfps", "ocfps_ann"),
+        ("roa", "roa_ann"),
+        ("roe_deep", "roe_deep_ann"),
+    ):
+        if src in out.columns:
+            out[dst] = pd.to_numeric(out[src], errors="coerce") * coef
+    return out
 
 
 def _lot_size(symbol: str) -> float:
