@@ -300,12 +300,37 @@ quant backtest --strategy dual_ma --symbols 600519,000001 \
                --output report.json         # 命令行回测（默认 data provider=csv 时，
                                             # 区间需落在 data/cache 种子内，见目录结构说明）
 quant fetch --symbols 600519,000001 --years 5   # 预拉行情
+quant data sync --start-year 2018           # 同步基本面（PIT 口径的业绩报表 + 披露日历）
+quant data prices --years 5                 # 批量拉全市场日线（腾讯源，约 4 分钟/5000 只）
+quant data coverage                         # 数据覆盖度体检：期数、PIT 口径、指标缺失率
+quant factor list                           # 列出 19 个因子及其方向、窗口
+quant factor ic --horizon 5 --groups 5      # 因子 IC / 分层 / 多空 / 换手评估
 quant doctor                                # 环境、密钥、数据库自检
 quant keygen --file master.key              # 生成主密钥
 quant user create --username alice --password '...' --role user
 quant user passwd --username admin --password '...'   # 忘记密码时重置（并解除锁定）
 quant news rescore                          # 按当前打分器重算历史新闻因子（--dry-run 先看）
 ```
+
+### 基本面与因子的使用顺序
+
+```bash
+quant data sync --start-year 2018   # 1. 基本面：35 期 × 5500 只 ≈ 16 万行
+quant data prices --years 5         # 2. 行情：全市场日线落盘
+quant data coverage                 # 3. 确认覆盖（会提示还差哪些标的）
+quant factor ic                     # 4. 评估因子有效性
+```
+
+基本面数据带 **PIT（point-in-time）口径**：每行同时记录报告期
+``report_date`` 与真实公告日 ``announce_date``，可用日 ``available_at``
+= 公告日 + 1 天。回测在 2025 年 1 月读到的最新年报，一定是 2024 年 4 月前
+就已经公告的那一份——不会出现"用两个月后才公开的财报做当时的决策"。
+
+披露日历整批缺失时退到法定截止日（一季报 4/30、半年报 8/31、三季报 10/31、
+年报次年 4/30）并标记 ``pit_source=statutory``；有余力的期次会全部走真实
+公告日（``actual``）。股票池以披露表为准，自动排除新三板与「报告期之后才上市」
+的标的——后者是标准的 listing bias，不剔除会让回测选中一只当时买不到的股票。
+
 
 容器内执行：`docker compose exec backend quant doctor`。
 
@@ -316,7 +341,8 @@ quant-trading/
 ├── backend/
 │   ├── quant/
 │   │   ├── core/         # 类型、事件、时钟、账户与持仓
-│   │   ├── data/         # 数据源、交易日历、parquet 缓存
+│   │   ├── data/         # 数据源、交易日历、parquet 缓存、PIT 基本面、股票池
+│   │   ├── factors/      # 因子定义库、截面引擎、IC/分层有效性分析
 │   │   ├── execution/    # 费用、交易规则、撮合、模拟券商
 │   │   ├── strategy/     # 策略基类/注册表/指标/内置策略
 │   │   ├── risk/         # 8 条风控规则与 RiskManager

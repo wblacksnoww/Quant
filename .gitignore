@@ -49,3 +49,6 @@ htmlcov/
 # C++ 原生扩展构建产物
 backend/quant/_core*.so
 backend/quant/_core*.pyd
+
+# 回测/研究报告产物（临时输出，不入库）
+outputs/

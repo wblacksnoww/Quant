@@ -3,6 +3,11 @@
 quant serve                  启动 Web 服务
 quant backtest ...           命令行跑一次回测（不需要浏览器）
 quant fetch ...              预拉行情到本地缓存
+quant data sync ...          同步基本面（PIT 口径的业绩报表 + 披露日历）
+quant data prices ...        批量拉全市场日线
+quant data coverage          数据覆盖度体检
+quant factor list            列出可用因子
+quant factor ic ...          因子 IC / 分层有效性评估
 quant keygen                 生成主密钥
 quant doctor                 环境与安全自检
 quant user create ...        创建用户
@@ -378,6 +383,44 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="只打印将要发生的变更，不写库")
     p.set_defaults(func=news)
 
+    p = sub.add_parser("data", help="数据维护：基本面同步 / 全市场行情 / 覆盖度")
+    p.add_argument("action", choices=["sync", "prices", "coverage"])
+    p.add_argument("--start-year", type=int, default=2018, help="基本面起始年份（按报告期）")
+    p.add_argument("--end-year", type=int, help="基本面结束年份，默认今年")
+    p.add_argument("--force", action="store_true", help="重拉已入库的期次（补录延迟披露的公司）")
+    p.add_argument("--symbols", help="prices 时指定标的，逗号分隔")
+    p.add_argument("--boards", help="prices 时按板块过滤，如 沪市主板,创业板")
+    p.add_argument("--limit", type=int, help="prices 时只同步前 N 只（试跑用）")
+    p.add_argument("--start", help="行情起始日 YYYY-MM-DD")
+    p.add_argument("--end", help="行情结束日 YYYY-MM-DD")
+    p.add_argument("--years", type=int, default=5, help="未给 --start 时回溯年数")
+    p.add_argument("--workers", type=int, default=8, help="并发数")
+    p.add_argument(
+        "--source",
+        choices=["sina", "tencent", "auto"],
+        default="sina",
+        help="prices 的行情源：sina（默认）/ tencent（更快但易触发限流）/ auto（完整降级链）",
+    )
+    p.set_defaults(func=data)
+
+    p = sub.add_parser("factor", help="因子库：列表 / IC 与分层评估")
+    p.add_argument("action", choices=["list", "ic"])
+    p.add_argument("--factors", help="逗号分隔的因子名，默认全部")
+    p.add_argument("--start", help="回测起始日 YYYY-MM-DD")
+    p.add_argument("--end", help="回测结束日 YYYY-MM-DD")
+    p.add_argument("--years", type=int, default=5)
+    p.add_argument("--horizon", type=int, default=5, help="前瞻收益的天数")
+    p.add_argument("--rebalance", type=int, default=5, help="每隔几个交易日取一次调仓日")
+    p.add_argument("--groups", type=int, default=5, help="分层组数")
+    p.add_argument(
+        "--limit",
+        type=int,
+        default=0,
+        help="股票池上限（按最新营收取前 N），0 表示全部。内存紧张时设 2000 可显著降峰值",
+    )
+    p.add_argument("--json", help="把完整结果写入 JSON 文件")
+    p.set_defaults(func=factor)
+
     return parser
 
 
@@ -428,6 +471,258 @@ def news(args: argparse.Namespace) -> int:
 
     suffix = "（dry-run，未写入）" if args.dry_run else ""
     print(f"共 {total} 条，需变更 {changed} 条{suffix}")
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# data / factor
+# --------------------------------------------------------------------------- #
+
+
+def data(args: argparse.Namespace) -> int:
+    """数据维护：基本面同步、全市场行情、覆盖度体检。"""
+    _setup_logging(args.verbose)
+
+    if args.action == "sync":
+        from quant.data.fundamental_store import FundamentalStore
+
+        store = FundamentalStore()
+        print(f"同步基本面 {args.start_year}~{args.end_year or '今年'}（PIT 口径）")
+        result = store.sync(args.start_year, args.end_year, force=args.force)
+        print(
+            f"完成：拉取 {result['periods_fetched']} 期，跳过 {result['periods_skipped']} 期，"
+            f"新增 {result['rows_added']} 行，累计 {result['rows_total']} 行"
+        )
+        if result["failures"]:
+            print(f"失败 {len(result['failures'])} 期：")
+            for item in result["failures"][:10]:
+                print(f"  {item['report_date']}: {item['error']}")
+        cov = store.coverage()
+        print(
+            f"覆盖 {cov['symbols']} 只 × {cov['periods']} 期"
+            f"（{cov.get('start')}~{cov.get('end')}），口径分布 {cov['pit_source']}"
+        )
+        return 0 if not result["failures"] else 1
+
+    if args.action == "prices":
+        from quant.config import get_settings
+        from quant.data.fundamental_store import FundamentalStore
+        from quant.data.universe import sync_prices, universe_from_fundamental
+        from quant.server.context import build_data_service
+
+        settings = get_settings()
+        service = build_data_service(settings)
+        if args.symbols:
+            symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
+        else:
+            fund = FundamentalStore()
+            boards = [b.strip() for b in args.boards.split(",")] if args.boards else None
+            symbols = universe_from_fundamental(fund, board=boards)
+        if not symbols:
+            print("股票池为空。先跑 `quant data sync` 拉基本面，或用 --symbols 指定。", file=sys.stderr)
+            return 2
+        if args.limit:
+            symbols = symbols[: args.limit]
+
+        end = date.fromisoformat(args.end) if args.end else date.today()
+        start = date.fromisoformat(args.start) if args.start else end - timedelta(days=365 * args.years)
+
+        # 批量同步默认走新浪：主源（东财）在受限网络里会先重试 3 次再回退，
+        # 几千只票累计要耗掉几十分钟在注定失败的请求上。腾讯单只 ~0.15s 最快，
+        # 但连续几千次请求后会返回 501（IP 级限流，连正常的票也拒），
+        # 所以默认新浪、腾讯作为备选手动切换。两者都不返回成交额，
+        # 因子层会用 成交量×价格 估算并标记。
+        fetcher = None
+        if args.source == "tencent":
+            from quant.data.providers.akshare_provider import tencent_daily
+
+            fetcher = tencent_daily
+        elif args.source == "sina":
+            from quant.data.providers.akshare_provider import sina_daily_cn
+
+            fetcher = sina_daily_cn
+
+        print(f"同步 {len(symbols)} 只标的日线 {start} ~ {end}，并发 {args.workers}，源 {args.source}")
+        result = sync_prices(
+            service.store, symbols, start, end, workers=args.workers, fetcher=fetcher
+        )
+        print(
+            f"完成：成功 {result['ok']}，跳过 {result['skipped']}，失败 {result['failed']}，"
+            f"新增 {result['rows']} 行"
+        )
+        for item in result["failures"][:10]:
+            print(f"  [FAIL] {item['symbol']}: {item['error']}")
+        return 0 if result["failed"] == 0 else 1
+
+    if args.action == "coverage":
+        from quant.config import get_settings
+        from quant.data.fundamental_store import FundamentalStore
+        from quant.data.universe import cached_symbols
+        from quant.server.context import build_data_service
+
+        fund = FundamentalStore()
+        cov = fund.coverage()
+        print("== 基本面 ==\n")
+        if cov["rows"] == 0:
+            print("  空。运行 `quant data sync` 拉取。")
+            return 0
+        print(f"  标的 {cov['symbols']} 只 / {cov['periods']} 期 / {cov['rows']} 行")
+        print(f"  区间 {cov.get('start')} ~ {cov.get('end')}")
+        print(f"  PIT 口径 {cov['pit_source']}")
+        print("  指标缺失率：")
+        for name, ratio in cov["metric_null_ratio"].items():
+            print(f"    {name:<14} {ratio:.2%}")
+
+        service = build_data_service(get_settings())
+        cached = cached_symbols(service.store)
+        print("\n== 行情缓存 ==\n")
+        print(f"  本地 {len(cached)} 只标的")
+        if cached:
+            stats = service.store.stats()
+            rows = sum(s["rows"] for s in stats)
+            starts = [s["start"] for s in stats if s["start"]]
+            ends = [s["end"] for s in stats if s["end"]]
+            print(f"  合计 {rows} 行，区间 {min(starts) if starts else '-'} ~ {max(ends) if ends else '-'}")
+        gap = universe_symbols_gap(fund, cached)
+        if gap:
+            print(f"  ⚠ 有 {len(gap)} 只标的在基本面库里但没有行情缓存，跑 `quant data prices` 补齐")
+        return 0
+
+    print(f"未知操作 {args.action}", file=sys.stderr)
+    return 2
+
+
+def universe_symbols_gap(fund_store, cached: list[str]) -> list[str]:
+    """基本面库里有、行情缓存里没有的标的。"""
+    frame = fund_store.load()
+    if frame is None or len(frame) == 0:
+        return []
+    known = set(cached)
+    return [s for s in frame["symbol"].dropna().unique().tolist() if s not in known]
+
+
+def factor(args: argparse.Namespace) -> int:
+    """因子维护：列表与有效性评估。"""
+    from quant.factors.library import all_factors
+
+    if args.action == "list":
+        items = all_factors()
+        print(f"{'因子':<16}{'类别':<8}{'方向':<6}{'窗口':<6}说明")
+        print("-" * 96)
+        for spec in items:
+            print(f"{spec.name:<16}{spec.category:<8}{spec.direction:<6}{spec.lookback:<6}{spec.description}")
+        print(f"\n共 {len(items)} 个因子")
+        return 0
+
+    if args.action != "ic":
+        print(f"未知操作 {args.action}", file=sys.stderr)
+        return 2
+
+    _setup_logging(args.verbose)
+    import pandas as pd
+
+    from quant.config import get_settings
+    from quant.data.fundamental_store import FundamentalStore
+    from quant.data.universe import cached_symbols, load_prices
+    from quant.factors.analysis import factor_report
+    from quant.factors.engine import build_context, compute, forward_returns, prepare_wide
+    from quant.server.context import build_data_service
+
+    end = date.fromisoformat(args.end) if args.end else date.today()
+    start = date.fromisoformat(args.start) if args.start else end - timedelta(days=365 * args.years)
+
+    fund = FundamentalStore()
+    service = build_data_service(get_settings())
+    symbols = cached_symbols(service.store)
+    if not symbols:
+        print("本地没有行情缓存。先跑 `quant data prices`。", file=sys.stderr)
+        return 2
+
+    # 股票池上限：5000 只 × 1000 天的矩阵在容器 4GB 地址空间里跑不动，
+    # 而因子研究本来也不该把退市边缘的小票算进来（它们会污染尾部分组）。
+    # 按最新一期营收排序取前 N 只——用营收而不是市值，是因为市值需要总股本，
+    # 而业绩报表只给每股口径，反推股本在 EPS 接近 0 时会给出天文数字。
+    if args.limit and len(symbols) > args.limit:
+        latest = fund.cross_section(date.today())
+        picked: list[str] = []
+        if len(latest) and "revenue" in latest.columns:
+            have = set(symbols)
+            ranked = latest.dropna(subset=["revenue"]).sort_values("revenue", ascending=False)
+            picked = [s for s in ranked["symbol"].tolist() if s in have][: args.limit]
+        if len(picked) < args.limit:
+            chosen = set(picked)
+            picked += [s for s in symbols if s not in chosen][: args.limit - len(picked)]
+        print(f"股票池按营收取前 {len(picked)} 只（共 {len(symbols)} 只有缓存）")
+        symbols = picked
+
+    prices, stat = load_prices(service.store, symbols, start, end)
+    print(
+        f"行情：{stat['loaded']}/{stat['symbols']} 只可用，缺缓存 {stat['missing']}，"
+        f"样本不足 {stat['thin']}"
+    )
+    if len(prices) == 0:
+        print("没有可用行情。", file=sys.stderr)
+        return 2
+
+    # 调仓日：每 rebalance 个交易日取一天，基本面面板只需要这些点
+    trade_dates = pd.DatetimeIndex(sorted(prices["date"].unique()))
+    rebalance_dates = trade_dates[:: max(1, args.rebalance)]
+    # 只取因子真正要用的列：name/industry/period 这些字符串列在 200 个调仓日
+    # × 5000 只的规模下会让面板多出几百 MB，而因子层一个都用不上。
+    fund_panel = (
+        fund.panel(
+            rebalance_dates,
+            columns=["eps", "bps", "roe", "ocfps", "gross_margin", "revenue_yoy", "net_profit_yoy"],
+        )
+        if len(fund.load())
+        else pd.DataFrame()
+    )
+    if len(fund_panel) == 0:
+        print("基本面为空，估值/质量/成长因子会被跳过。跑 `quant data sync` 补。", file=sys.stderr)
+
+    ctx = build_context(prices, fund_panel)
+    computed = compute(
+        ctx,
+        names=args.factors.split(",") if args.factors else None,
+        dates=rebalance_dates,
+        as_wide=True,
+    )
+    assert isinstance(computed, dict)
+    skipped = computed.pop("__skipped__", pd.DataFrame())
+    if len(skipped) and args.verbose:
+        for row in skipped.itertuples(index=False):
+            print(f"跳过 {row.factor}: {row.error}", file=sys.stderr)
+    if not computed:
+        print("因子计算为空。", file=sys.stderr)
+        return 2
+
+    wide = prepare_wide(computed, method="rank")
+    fwd = forward_returns(ctx.close, horizon=args.horizon)
+    report = factor_report(wide, fwd, n_groups=args.groups)
+
+    print(f"\n区间 {trade_dates[0].date()} ~ {trade_dates[-1].date()}，"
+          f"前瞻 {args.horizon} 日，{len(wide)} 个因子\n")
+    header = f"{'因子':<16}{'IC':>8}{'ICIR':>8}{'t':>8}{'胜率':>8}{'多空年化':>10}{'单调性':>8}{'换手':>8}"
+    print(header)
+    print("-" * len(header) * 2)
+    for item in report["factors"]:
+        def fmt(value, spec=".4f", scale=1.0, suffix=""):
+            return f"{value * scale:{spec}}{suffix}" if value is not None else "—"
+
+        print(
+            f"{item['factor']:<16}"
+            f"{fmt(item['ic_mean'], '.4f'):>8}"
+            f"{fmt(item['icir'], '.2f'):>8}"
+            f"{fmt(item['t_stat'], '.2f'):>8}"
+            f"{fmt(item['positive_ratio'], '.0%', 1.0):>8}"
+            f"{fmt(item['long_short_annual'], '.1%', 1.0):>10}"
+            f"{fmt(item['quantile_monotonicity'], '.2f'):>8}"
+            f"{fmt(item['turnover_top'], '.0%', 1.0):>8}"
+        )
+
+    if args.json:
+        Path(args.json).write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        print(f"\n明细已写入 {args.json}")
     return 0
 
 
