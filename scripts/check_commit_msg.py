@@ -70,6 +70,14 @@ TYPES: dict[str, str] = {
 
 # 允许的 scope。限定白名单是为了让 `git log --grep` 和 changelog 分组稳定；
 # 新增模块时在这里登记一行即可。
+#
+# 白名单曾经漏掉了几个高频使用的 scope（web / memory / cost / core ...），
+# 结果是 37 条未推送提交里有 17 条判不合规——但它们全都是格式正确、只是
+# scope 没登记。规则挡住了正确的东西，就没人在乎它了。所以这里按「代码里
+# 真实存在的模块」补全，而不是让历史迁就白名单。
+#
+# 同义别名保留两个：web/frontend、core/cpp 指的是同一片代码，早期提交用前者、
+# 后期用后者。合并成一个会让 grep 漏掉一半历史，得不偿失。
 SCOPES: frozenset[str] = frozenset(
     {
         "api",  # 后端路由 / schemas
@@ -77,16 +85,23 @@ SCOPES: frozenset[str] = frozenset(
         "engine",  # 回测 / 纸盘 / 实盘引擎
         "strategy",  # 策略、spec、算子
         "cpp",  # C++ 核心（quant._core）
+        "core",  # 同上，早期叫法
         "gateway",  # C++ 交易网关
         "tick",  # tick 级回测
         "data",  # 数据源、复权、交易日历
         "factors",  # 截面因子、IC / 分层分析
         "news",  # 新闻因子
         "metrics",  # 绩效指标
+        "cost",  # 交易成本 / 资金费率 / 滑点
+        "optimize",  # 参数优化与过拟合诊断
         "risk",  # 风控
         "execution",  # 撮合 / 券商 / 成本
+        "crypto",  # 加密资产的特殊语义（24h 交易、无涨跌停）
         "frontend",  # 前端
+        "web",  # 同上，早期叫法
         "deploy",  # Docker / nginx / 部署脚本
+        "scripts",  # scripts/ 下的运维与分析脚本
+        "memory",  # .workbuddy/memory 工作日志
         "ci",  # GitHub Actions
         "docs",  # 文档
         "deps",  # 依赖升级

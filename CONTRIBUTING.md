@@ -139,10 +139,20 @@ BREAKING CHANGE: /api/backtest 的 params 字段改名为 strategy_params
 | `chore` | 杂务 | 不进 |
 | `revert` | 回滚 | 回滚 |
 
-scope 白名单（完整列表见 `scripts/check_commit_msg.py`）：
-`api` `engine` `strategy` `cpp` `gateway` `tick` `data` `news` `metrics` `risk` `execution` `frontend` `deploy` `ci` `docs` `deps` `test`
+scope 白名单**以 `scripts/check_commit_msg.py` 的 `SCOPES` 为准**，这里只按概念分组给个速查（不逐条枚举，免得两份清单再次漂移）：
 
-新增模块时在 `scripts/check_commit_msg.py` 的 `SCOPES` 里加一行。
+| 分组 | scope |
+| --- | --- |
+| 数据与研究 | `data` `factors` `news` `metrics` |
+| 交易链路 | `engine` `strategy` `execution` `risk` `tick` |
+| 原生与网关 | `cpp` `core`（早期叫法）`gateway` |
+| 服务与界面 | `api` `frontend` `web`（早期叫法） |
+| 成本与优化 | `cost` `optimize` `crypto`（24h 交易、无涨跌停等特殊语义） |
+| 工程 | `deploy` `scripts` `ci` `docs` `deps` `test` `alembic` `memory`（工作日志） |
+
+刻意**不**收 `backend` / `frontend` 这种粗粒度名字之外的泛称：`backend` 覆盖整个后端，登记了就等于白名单失效——`data`、`engine`、`api` 全都没意义了。拿不准时按改动最集中的那个模块写，一处改动横跨多层就写最主要的两个（`fix(api,web):`）。
+
+新增模块时在 `SCOPES` 里加一行即可。
 
 ### 破坏性变更
 
