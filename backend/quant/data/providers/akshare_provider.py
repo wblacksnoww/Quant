@@ -157,13 +157,12 @@ class AkShareProvider(DataProvider):
             try:
                 frame = tencent_daily(inst.id, start, end, adjust=adjust)
             except Exception as backup:  # noqa: BLE001
-                # 容器/机房 IP 上腾讯 fqkline 可能被风控（501），再用新浪兜底
-                try:
-                    frame = sina_daily_cn(inst.id, start, end)
-                except Exception as fallback:  # noqa: BLE001
-                    raise DataProviderUnavailable(
-                        f"{inst.id} 日线获取失败：akshare({primary})；腾讯({backup})；新浪({fallback})"
-                    ) from fallback
+                # 注意：这里**不再**回退新浪。新浪日线是不复权口径，落进
+                # _qfq 缓存后与其它片段基准不一致——曾经造成 25% 的文件
+                # 出现超涨跌停假跳变。宁可抛错让上层重试，也不要静默写脏数据。
+                raise DataProviderUnavailable(
+                    f"{inst.id} 日线获取失败：akshare({primary})；腾讯({backup})"
+                ) from backup
 
         # A 股涨跌停价：数据源若已给出真值就**保留真值**（前复权口径下自己推算的
         # 涨跌停会在除权日附近失真，把正常日误判成一字板）；缺失时才按前收推算，
@@ -516,7 +515,18 @@ def sina_intraday_cn(symbol: str, freq: str = "5m", limit: int = 240) -> pd.Data
 
 
 def sina_daily_cn(symbol: str, start: date, end: date) -> pd.DataFrame:
-    """新浪 A 股日线（腾讯 fqkline 被风控时的兜底，如容器内 501）。"""
+    """新浪 A 股日线。
+
+    **只适合短窗看盘（涨跌幅、龙虎榜口径），不能用于建缓存**：
+
+    1. 接口没有复权参数，返回的是**不复权**价。落进 ``_qfq`` 缓存后，
+       与其它时间拉的片段复权基准不同——同一文件里混着两种口径，
+       除权日附近会算出超涨跌停的假收益。
+    2. ``datalen`` 上限 1023 根（约 4 年），全历史请求必被截断。
+
+    历史上这里曾作为腾讯 501 的兜底，把约 3800 只股票的缓存写成了
+    「2022-11 起步 + 不复权」，重建见 ``quant data prices --source tencent``。
+    """
     datalen = max(30, min(1023, (end - start).days + 20))
     out = _sina_kline_frame(symbol, 240, datalen)
     out = out[(out["date"].dt.date >= start) & (out["date"].dt.date <= end)]

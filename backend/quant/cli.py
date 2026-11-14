@@ -411,9 +411,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--workers", type=int, default=8, help="并发数")
     p.add_argument(
         "--source",
-        choices=["sina", "tencent", "auto"],
-        default="sina",
-        help="prices 的行情源：sina（默认）/ tencent（更快但易触发限流）/ auto（完整降级链）",
+        choices=["tencent", "auto"],
+        default="tencent",
+        help="prices 的行情源：tencent（默认，真 qfq）/ auto（完整降级链，受限网络下很慢）",
     )
     p.set_defaults(func=data)
 
@@ -541,20 +541,18 @@ def data(args: argparse.Namespace) -> int:
         end = date.fromisoformat(args.end) if args.end else date.today()
         start = date.fromisoformat(args.start) if args.start else end - timedelta(days=365 * args.years)
 
-        # 批量同步默认走新浪：主源（东财）在受限网络里会先重试 3 次再回退，
-        # 几千只票累计要耗掉几十分钟在注定失败的请求上。腾讯单只 ~0.15s 最快，
-        # 但连续几千次请求后会返回 501（IP 级限流，连正常的票也拒），
-        # 所以默认新浪、腾讯作为备选手动切换。两者都不返回成交额，
-        # 因子层会用 成交量×价格 估算并标记。
+        # 批量同步默认走腾讯：新浪的日线接口**没有复权参数**（返回不复权价），
+        # 却曾作为默认源把 raw 价写进 _qfq 缓存——不同时间拉的片段复权基准
+        # 不同，拼在一起就是「同一文件里混着两种口径」，25% 的文件出现超
+        # 涨跌停的假跳变。新浪还有 datalen<=1023 根（约 4 年）的上限，
+        # 全历史同步必然被截断。错误数据比缺数据更糟，所以日线同步只用腾讯
+        # （真 qfq，分页无年限上限）；新浪只留给看盘类的短窗查询。
+        # 两者都不返回成交额，因子层会用 成交量×价格 估算并标记。
         fetcher = None
         if args.source == "tencent":
             from quant.data.providers.akshare_provider import tencent_daily
 
             fetcher = tencent_daily
-        elif args.source == "sina":
-            from quant.data.providers.akshare_provider import sina_daily_cn
-
-            fetcher = sina_daily_cn
 
         print(f"同步 {len(symbols)} 只标的日线 {start} ~ {end}，并发 {args.workers}，源 {args.source}")
         result = sync_prices(service.store, symbols, start, end, workers=args.workers, fetcher=fetcher)

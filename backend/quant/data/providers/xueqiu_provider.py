@@ -28,6 +28,7 @@ import threading
 import time
 from datetime import date
 
+import numpy as np
 import pandas as pd
 import requests
 
@@ -51,7 +52,15 @@ MAX_BARS = 1000
 #: 所以下面按名字取，不按位置。
 _INDICATOR = "kline,pe,pb,ps,pcf,market_capital"
 
-_OUT_COLUMNS = ["date", "amount", "turnover", "mcap", "volume", "close"]
+_OUT_COLUMNS = ["date", "amount", "turnover", "mcap", "volume", "close", "open", "high", "low", "chg"]
+
+
+def _f(item: list, idx: dict, name: str) -> float:
+    """按列名取值，缺列/空值给 NaN。"""
+    pos = idx.get(name)
+    if pos is None or pos >= len(item) or item[pos] is None:
+        return float("nan")
+    return float(item[pos])
 
 
 def _bar_date(ms: int) -> pd.Timestamp:
@@ -201,21 +210,15 @@ class XueqiuProvider:
                     rows.append(
                         {
                             "date": _bar_date(item[idx["timestamp"]]),
-                            "amount": float(item[idx["amount"]])
-                            if "amount" in idx and item[idx["amount"]] is not None
-                            else float("nan"),
-                            "turnover": float(item[idx["turnoverrate"]])
-                            if "turnoverrate" in idx and item[idx["turnoverrate"]] is not None
-                            else float("nan"),
-                            "mcap": float(item[idx["market_capital"]])
-                            if "market_capital" in idx and item[idx["market_capital"]] is not None
-                            else float("nan"),
-                            "volume": float(item[idx["volume"]])
-                            if "volume" in idx and item[idx["volume"]] is not None
-                            else float("nan"),
-                            "close": float(item[idx["close"]])
-                            if "close" in idx and item[idx["close"]] is not None
-                            else float("nan"),
+                            "amount": _f(item, idx, "amount"),
+                            "turnover": _f(item, idx, "turnoverrate"),
+                            "mcap": _f(item, idx, "market_capital"),
+                            "volume": _f(item, idx, "volume"),
+                            "close": _f(item, idx, "close"),
+                            "open": _f(item, idx, "open"),
+                            "high": _f(item, idx, "high"),
+                            "low": _f(item, idx, "low"),
+                            "chg": _f(item, idx, "chg"),
                         }
                     )
                 return pd.DataFrame(rows, columns=_OUT_COLUMNS)
@@ -232,6 +235,36 @@ class XueqiuProvider:
     def daily(self, symbol: str, start: date, end: date) -> pd.DataFrame:
         """与 :class:`DataProvider` 一致的入口（只返回成交额相关列）。"""
         return self.kline(symbol, start, end)
+
+    def daily_ohlc(self, symbol: str, start: date, end: date) -> pd.DataFrame:
+        """行情缓存重建用：返回 store 的完整日线 schema。
+
+        列 ``date/open/high/low/close/volume/amount/prev_close/limit_up/limit_down``。
+
+        口径说明
+        --------
+        - **雪球 kline 不传 adjust_type，返回的是它自家口径的复权价**（与
+          腾讯减法 qfq 数值不同，近期锚点一致、历史段不同）。单次重建全部
+          文件时是**同源同口径**的自洽序列——这是因子/回测真正需要的性质。
+          实测农行除权日的单日收益是平滑的（无 -4.5% 的机械假跌）。
+        - ``volume`` 换算成**手**（雪球原生是股，除以 100），与 store 的
+          A 股约定一致；``amount`` 是元（真值，比「量×价」估算可靠）。
+        - ``prev_close`` 用雪球自带的 ``chg``（close - 昨收）反推，第一根
+          也有；涨跌停按前收推算并在疑似除权日置 NaN（复用
+          ``_fill_price_limits`` 的规则）。
+        """
+        raw = self.kline(symbol, start, end)
+        out = raw[["date", "open", "high", "low", "close", "volume", "amount", "chg"]].copy()
+        out["volume"] = out["volume"] / 100.0
+        # chg = close - prev_close（雪球按真实昨算，含除权口径），反推昨收
+        out["prev_close"] = out["close"] - out["chg"]
+        out["limit_up"] = np.nan
+        out["limit_down"] = np.nan
+        from ...execution.rules import price_limits
+        from .akshare_provider import _fill_price_limits
+
+        out = _fill_price_limits(out, symbol, price_limits)
+        return out.drop(columns=["chg"])
 
 
 __all__ = ["MAX_BARS", "XueqiuProvider", "xq_symbol"]
