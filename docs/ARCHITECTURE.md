@@ -406,9 +406,10 @@ class MyStrategy(Strategy):
 `factors/engine.py`（长表 → 截面矩阵，去极值/标准化/前瞻收益）、
 `factors/analysis.py`（IC / RankIC / ICIR / 分层 / 多空 / 换手）。
 
-- **只做能精确算的因子**：估值只用 `eps`/`bps` 除收盘价（EP、BP），
-  不需要总股本；市销率和市值因子需要股本，而 `net_profit / eps` 反推在
-  EPS 接近 0 或为负时会给天文数字——宁可不做，一个错误的规模因子比没有更糟。
+- **只做能精确算的因子**：估值优先用交易所口径的 `PE/PB/PS/PCF`（估值快照，
+  见 8.4），次选 `eps`/`bps` 除收盘价；规模类必须用真实总股本，不用
+  `net_profit / eps` 反推（EPS 趋零或为负时会给天文数字）。同一概念有两条
+  口径时（如 EP 的业绩报表法与 PE 倒数法）两个都保留，让 IC 检验回答谁更有效。
 - **停牌处理**：`close` 前向填充（复牌日跳变是真实的），`amount`/`volume` 填 0。
   价格不填会在停牌边界产生 NaN/-100%，把波动率因子彻底带偏。
 - **成交额降级**：腾讯/新浪日线不返回成交额，此时用 `成交量 × 收盘价 × 100`
@@ -419,6 +420,42 @@ class MyStrategy(Strategy):
   结果等价而内存降两个数量级。
 - **t 统计量是朴素算法**（`mean/std × sqrt(n)`），IC 序列有自相关时会偏大，
   只能粗筛不能做显著性结论。
+
+### 8.4 股本/估值、深度财务、成交额真值（`valuation_store` / `financial_store` / `amount_store`）
+
+前三层解决了"能不能算"，这一层解决"口径够不够精确"——没有总股本就没有
+市值因子，没有真成交额，Amihud 的绝对值就没法用，没有三张报表就只剩 ROE 和
+毛利率两个粗指标。
+
+| 表 | 落盘 | 粒度 | 来源 | 关键口径 |
+|---|---|---|---|---|
+| 估值/股本 | `data/valuation/cn_valuation.parquet` | 月度快照（可调 `--freq`） | 东财 `RPT_VALUEANALYSIS_DET` | 快照间按 as-of 前向填充股本；市值 = 当日收盘 × 最近一期股本 |
+| 深度财务 | `data/financial/cn_financial_deep.parquet` | 报告期 | 东财 `RPT_DMSK_FN_*` 三表 | 与业绩报表同一套 PIT 三级降级，`available_at = 公告日 + 1` |
+| 成交额真值 | `data/amount/cn_amount.parquet` | 交易日 × 标的 | 搜狐 `hisHq` | 单价元、成交额元；只覆盖 `amount`，价格一律不动 |
+
+三条工程约束：
+
+1. **不能用 akshare 的日线接口**。`stock_zh_a_hist` / `stock_zh_a_daily` 会用
+   `py_mini_racer` 解 JS 混淆参数，V8 isolate 预留的地址空间在 4 GB `ulimit -v`
+   下直接 `Fatal process out of memory` —— 是 abort，`try/except` 接不住。
+   所以东财走 `datacenter-web`（纯 JSON、无签名），日线走请求直连。
+2. **不能对大表做 `pivot` / `astype(str)` / 整表 `replace`**。600 万行的分类
+   索引 `pivot` 会走 `unstack` 的 C 路径直接段错误；`astype(str)` 会把 arrow
+   字符串展开成 object 数组（几百 MB）。统一用 numpy 花式索引铺矩阵。
+3. **`MALLOC_ARENA_MAX=2`**。glibc 按线程数各留 64 MB arena，几十个线程就把
+   4 GB 地址空间"预留"光了，报错却是 `Unable to allocate 39.8 MiB`。
+
+实测（2021-11 ~ 2026-11，5203 只，5 日前瞻，周频，36 个因子）：
+
+- 流动性/波动/反转三簇最强：`amount_20` IC −0.091（t −8.5）、`amihud_20` +0.060
+  （分层单调性 1.00）、`max_ret_20` −0.079、`vol_20` −0.079、`mom_20/60/120` 全负；
+- 真成交额让流动性维度更干净：估算口径下 `amount_20` 是 −0.067、`amihud_20` +0.046；
+- 小市值成立：`ln_mcap` −0.051（多空年化 −31%，换手仅 5%），`ln_float_mcap` −0.038；
+- 估值里 BP 最强且便宜：`bp` +0.056（换手 7%）、`bp_pb` +0.050（换手 3%）、
+  `sp_ttm` +0.032（换手 2%）、`cfp` +0.030；`ep_ttm` +0.023 优于 `ep` +0.018；
+- 质量/成长基本无效：`roa_deep` −0.008、`roe` −0.007、`net_margin_deep` −0.005，
+  `equity_growth` −0.017（净资产扩张反而跑输，与增发摊薄/估值透支一致）；
+- 应计异象成立：`accrual_deep` −0.012（t −3.1）。
 
 ## 9. 存储
 

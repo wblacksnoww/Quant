@@ -301,9 +301,12 @@ quant backtest --strategy dual_ma --symbols 600519,000001 \
                                             # 区间需落在 data/cache 种子内，见目录结构说明）
 quant fetch --symbols 600519,000001 --years 5   # 预拉行情
 quant data sync --start-year 2018           # 同步基本面（PIT 口径的业绩报表 + 披露日历）
-quant data prices --years 5                 # 批量拉全市场日线（腾讯源，约 4 分钟/5000 只）
-quant data coverage                         # 数据覆盖度体检：期数、PIT 口径、指标缺失率
-quant factor list                           # 列出 19 个因子及其方向、窗口
+quant data prices --years 5                 # 批量拉全市场日线（新浪源，约 4 分钟/5000 只）
+quant data valuation --freq monthly         # 月度估值/股本快照（总股本、流通股本、PE/PB/PS）
+quant data financial --start-year 2018      # 深度财务：三张报表 → ROA/负债率/周转/同比
+quant data amount --years 5                 # 成交额真值（搜狐，一次请求给全历史）
+quant data coverage                         # 数据覆盖度体检：五张表的口径与缺失率
+quant factor list                           # 列出 36 个因子及其方向、窗口
 quant factor ic --horizon 5 --groups 5      # 因子 IC / 分层 / 多空 / 换手评估
 quant doctor                                # 环境、密钥、数据库自检
 quant keygen --file master.key              # 生成主密钥
@@ -315,10 +318,21 @@ quant news rescore                          # 按当前打分器重算历史新�
 ### 基本面与因子的使用顺序
 
 ```bash
-quant data sync --start-year 2018   # 1. 基本面：35 期 × 5500 只 ≈ 16 万行
-quant data prices --years 5         # 2. 行情：全市场日线落盘
-quant data coverage                 # 3. 确认覆盖（会提示还差哪些标的）
-quant factor ic                     # 4. 评估因子有效性
+quant data prices --years 5         # 1. 行情：全市场日线落盘（5000 只 ≈ 212 MB）
+quant data sync --start-year 2018   # 2. 业绩报表：35 期 × 5500 只 ≈ 16 万行
+quant data valuation --freq monthly # 3. 股本/市值：61 期 × 5200 只 ≈ 30 万行
+quant data financial --start-year 2018  # 4. 深度财务：35 期 × 5600 只 ≈ 18 万行
+quant data amount --years 5         # 5. 成交额真值：600 万行（20 分钟，可中断续跑）
+quant data coverage                 # 6. 确认覆盖（会提示还差哪些标的）
+quant factor ic                     # 7. 评估因子有效性（36 个因子，全市场约 6 分钟）
+```
+
+**跑全市场 IC 时要设 `MALLOC_ARENA_MAX=2`**。容器里 `ulimit -v` 常被限到 4 GB，
+glibc 会按线程数各预留 64 MB 的 arena，几十个线程光"预留"就能把地址空间占满，
+表现为「明明只用了几百 MB 却报 `Unable to allocate 39.8 MiB`」：
+
+```bash
+MALLOC_ARENA_MAX=2 quant factor ic --rebalance 5
 ```
 
 基本面数据带 **PIT（point-in-time）口径**：每行同时记录报告期
