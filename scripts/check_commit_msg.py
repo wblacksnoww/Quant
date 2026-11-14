@@ -80,6 +80,7 @@ SCOPES: frozenset[str] = frozenset(
         "gateway",  # C++ 交易网关
         "tick",  # tick 级回测
         "data",  # 数据源、复权、交易日历
+        "factors",  # 截面因子、IC / 分层分析
         "news",  # 新闻因子
         "metrics",  # 绩效指标
         "risk",  # 风控
