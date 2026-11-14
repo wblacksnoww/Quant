@@ -301,7 +301,8 @@ quant backtest --strategy dual_ma --symbols 600519,000001 \
                                             # 区间需落在 data/cache 种子内，见目录结构说明）
 quant fetch --symbols 600519,000001 --years 5   # 预拉行情
 quant data sync --start-year 2018           # 同步基本面（PIT 口径的业绩报表 + 披露日历）
-quant data prices --years 5                 # 批量拉全市场日线（新浪源，约 4 分钟/5000 只）
+quant data prices --years 5                 # 批量拉全市场日线（腾讯 qfq 源；约 15 分钟/5000 只，
+                                            #   超量限流 501 时等几分钟重跑即可续传）
 quant data valuation --freq monthly         # 月度估值/股本快照（总股本、流通股本、PE/PB/PS）
 quant data financial --start-year 2018      # 深度财务：三张报表 → ROA/负债率/周转/同比
 quant data amount --years 5                 # 成交额真值（搜狐，一次请求给全历史）
@@ -334,6 +335,14 @@ glibc 会按线程数各预留 64 MB 的 arena，几十个线程光"预留"就�
 ```bash
 MALLOC_ARENA_MAX=2 quant factor ic --rebalance 5
 ```
+
+**行情缓存必须单一复权口径**。曾经的默认源（新浪）没有复权参数，返回的是
+不复权价，却写进了 `_qfq` 缓存——与其它时段拉的片段拼在一起，同一文件里
+混着两种复权基准，25% 的文件在除权日附近出现「超涨跌停」的假收益，动量/
+波动/反转因子被系统性污染。现在的约束：日线同步只用腾讯 qfq（CLI 已挡掉
+sina），雪球用于全量重建（`scripts/rebuild_prices.py`，带断点续传）。判断
+缓存是否被污染的快办法：连续收盘自比出现超过涨跌停的单日收益，就是除权
+没被平滑掉的信号。
 
 基本面数据带 **PIT（point-in-time）口径**：每行同时记录报告期
 ``report_date`` 与真实公告日 ``announce_date``，可用日 ``available_at``
