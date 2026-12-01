@@ -520,12 +520,66 @@
             "title": "Commission Rate",
             "type": "number"
           },
+          "funding_hours": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 24.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Hours"
+          },
+          "funding_rate_8h": {
+            "anyOf": [
+              {
+                "maximum": 0.01,
+                "minimum": -0.01,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Rate 8H"
+          },
+          "instrument": {
+            "anyOf": [
+              {
+                "enum": [
+                  "spot",
+                  "perp"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument"
+          },
           "min_commission": {
             "default": 5.0,
             "maximum": 100.0,
             "minimum": 0.0,
             "title": "Min Commission",
             "type": "number"
+          },
+          "short_borrow_rate_annual": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short Borrow Rate Annual"
           },
           "slippage_bps": {
             "default": 0.0,
@@ -851,6 +905,11 @@
               }
             ],
             "title": "End"
+          },
+          "file": {
+            "default": "",
+            "title": "File",
+            "type": "string"
           },
           "market": {
             "default": "CN",

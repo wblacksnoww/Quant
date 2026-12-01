@@ -192,8 +192,6 @@ def test_momentum_rotation_advances_when_bars_are_appended_incrementally():
             {SYMBOL: i},
         )
 
-    assert session.strategy._last_rebalance_day > warm_rebalance, (
-        "rebalance 计数没有推进 —— 帧同步又断了"
-    )
+    assert session.strategy._last_rebalance_day > warm_rebalance, "rebalance 计数没有推进 —— 帧同步又断了"
     assert len(session.broker.all_orders) > 0, "增量推进下应产生委托"
     assert session.ctx.frame(SYMBOL) is frame

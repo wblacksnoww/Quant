@@ -90,7 +90,8 @@ class Broker(ABC):
     def on_bar(self, bar: Bar) -> list[Fill]:
         """推进一根 bar 并撮合，返回本根 bar 产生的成交。"""
 
-    def update_bar(self, bar: Bar) -> None:
+    # 可选钩子，默认空实现，不支持实时报价的券商可以忽略，见 docstring。
+    def update_bar(self, bar: Bar) -> None:  # noqa: B027
         """只更新最新报价，不撮合挂单、不推进订单队列。
 
         供 :meth:`~quant.engine.session.TradingSession.refresh` 在两根 bar

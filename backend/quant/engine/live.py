@@ -17,7 +17,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any
 
 import pandas as pd
@@ -395,9 +395,7 @@ class LiveEngine(BaseEngine):
             try:
                 # 与纸盘同一口径：按本市场数据源能承受的最快节奏拉取，
                 # 而不是沿用 3 秒的全局快照缓存（否则刷新跑得再快也是旧价）。
-                prices = self.data.realtime(
-                    symbols, ttl=self.data.fastest_quote_ttl(self.config.market)
-                )
+                prices = self.data.realtime(symbols, ttl=self.data.fastest_quote_ttl(self.config.market))
             except Exception as exc:  # noqa: BLE001
                 log.warning("行情源实时价失败: %s", exc)
                 prices = {}

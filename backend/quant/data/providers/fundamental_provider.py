@@ -181,9 +181,7 @@ class FundamentalProvider:
         if len(disc) == 0:
             log.warning("披露日历 %s 为空，退回法定截止日口径", rd)
             return frame
-        return attach_disclosure(
-            frame, disc, universe_only=universe_only, grace_days=grace_days
-        )
+        return attach_disclosure(frame, disc, universe_only=universe_only, grace_days=grace_days)
 
     def deep_metrics(self, symbol: str) -> pd.DataFrame:
         """单只标的的深度财务指标（``stock_financial_abstract``）。

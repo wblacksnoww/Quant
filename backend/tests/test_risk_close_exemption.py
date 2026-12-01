@@ -28,7 +28,6 @@ from quant.core.types import Order as CoreOrder
 from quant.engine import BacktestEngine, EngineConfig
 from quant.risk.base import RiskManager
 
-
 SYMBOL = "US:SPY"
 
 
@@ -177,8 +176,8 @@ def test_short_position_can_close_after_loss(use_native: bool) -> None:
         # start 直接落在数据首行会让预热段为空，信号算不出来。
         prices = (
             [100.0] * 60
-            + [100.0 + i * 0.9 for i in range(60)]    # 涨到 ~153，空单深亏
-            + [153.0 - i * 1.6 for i in range(50)]    # 跌回 ~74，触发平空
+            + [100.0 + i * 0.9 for i in range(60)]  # 涨到 ~153，空单深亏
+            + [153.0 - i * 1.6 for i in range(50)]  # 跌回 ~74，触发平空
             + [74.0] * 40
         )
         frame = _frame(prices)
@@ -198,7 +197,8 @@ def test_short_position_can_close_after_loss(use_native: bool) -> None:
 
     assert result.status == "finished", result.error
     blocked = [
-        o for o in result.orders
+        o
+        for o in result.orders
         if o["status"] == "rejected" and "max_order_value_pct" in str(o.get("reason") or "")
     ]
     assert not blocked, f"平仓单被金额上限拦截：{blocked[:2]}"

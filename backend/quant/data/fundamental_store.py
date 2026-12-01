@@ -224,7 +224,9 @@ class FundamentalStore:
         if len(frame) == 0:
             return {"rows": 0, "periods": 0, "symbols": 0, "pit_source": {}, "metric_null_ratio": {}}
 
-        metrics = [c for c in ("eps", "revenue", "net_profit", "bps", "roe", "gross_margin") if c in frame.columns]
+        metrics = [
+            c for c in ("eps", "revenue", "net_profit", "bps", "roe", "gross_margin") if c in frame.columns
+        ]
         return {
             "rows": int(len(frame)),
             "periods": int(frame["report_date"].nunique()),

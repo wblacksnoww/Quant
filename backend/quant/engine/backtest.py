@@ -218,9 +218,7 @@ class BacktestEngine(BaseEngine):
                             continue
                         # 分钟回测必须带 freq：StrategyContext 与 custom_rule
                         # 靠它判断时间戳该按日线收盘还是分钟原样解释。
-                        bars[symbol] = bar_from_frame(
-                            frames[symbol], i, symbol, freq=cfg.bar_interval
-                        )
+                        bars[symbol] = bar_from_frame(frames[symbol], i, symbol, freq=cfg.bar_interval)
                         indexes[symbol] = i
                     if not bars:
                         continue

@@ -319,9 +319,7 @@ class CostModel:
         return cls(**known)
 
     @classmethod
-    def for_market(
-        cls, market: str, overrides: dict | None = None, *, instrument: str = ""
-    ) -> CostModel:
+    def for_market(cls, market: str, overrides: dict | None = None, *, instrument: str = "") -> CostModel:
         """按市场取默认费率；``overrides`` 非空时以显式参数为准。
 
         注意：``overrides`` 来自 API 的 ``cost`` 输入（意味着用户显式给出了
@@ -391,14 +389,14 @@ class CostModel:
 
         永续：多头付、空头收资金费率（零和），不借币。
         """
-        common = dict(
-            commission_rate=1e-3,
-            min_commission=0.0,
-            stamp_tax_rate=0.0,
-            transfer_fee_rate=0.0,
-            slippage_bps=DEFAULT_SLIPPAGE_BPS["CRYPTO"],
-            funding_hours=8.0,
-        )
+        common = {
+            "commission_rate": 1e-3,
+            "min_commission": 0.0,
+            "stamp_tax_rate": 0.0,
+            "transfer_fee_rate": 0.0,
+            "slippage_bps": DEFAULT_SLIPPAGE_BPS["CRYPTO"],
+            "funding_hours": 8.0,
+        }
         if mode == "perp":
             return cls(
                 **common,

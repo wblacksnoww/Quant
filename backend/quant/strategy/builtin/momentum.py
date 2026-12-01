@@ -34,7 +34,11 @@ class MomentumRotationStrategy(Strategy):
         ParamSpec("lookback", "int", 20, 5, 250, description="动量回看天数"),
         ParamSpec("top_k", "int", 1, 1, 10, description="持有标的数量"),
         ParamSpec(
-            "rebalance_days", "int", 5, 1, 120,
+            "rebalance_days",
+            "int",
+            5,
+            1,
+            120,
             description="再平衡间隔（交易日，按 bar 周期自动换算）",
         ),
         ParamSpec("position_pct", "float", 0.95, 0.1, 1.0, 0.05, description="总仓位上限"),
@@ -57,10 +61,7 @@ class MomentumRotationStrategy(Strategy):
         day_index = len(self.history(next(iter(bars)))) - 1
         per_day = bars_per_session_day(self.ctx.market, self.ctx.bar_interval)
         interval = max(1, int(self.params["rebalance_days"]) * per_day)
-        if (
-            self._last_rebalance_day is not None
-            and day_index - self._last_rebalance_day < interval
-        ):
+        if self._last_rebalance_day is not None and day_index - self._last_rebalance_day < interval:
             return
         self._last_rebalance_day = day_index
 

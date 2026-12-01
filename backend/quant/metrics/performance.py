@@ -441,12 +441,7 @@ def compute(
     years = _years_span(series, periods)
     # 区间过短时年化没有意义：2 个数据点会把 10% 的涨幅放大成 16 万倍年化。
     # 少于 5 个采样点直接留 NaN，由展示层显示"—"而不是一个荒唐的数字。
-    if (
-        len(series) >= _MIN_CALENDAR_POINTS
-        and years > 0
-        and start_equity > 0
-        and final_equity > 0
-    ):
+    if len(series) >= _MIN_CALENDAR_POINTS and years > 0 and start_equity > 0 and final_equity > 0:
         try:
             ann = float((final_equity / start_equity) ** (1 / years) - 1.0)
         except (OverflowError, ZeroDivisionError):
@@ -480,10 +475,7 @@ def compute(
     report.expectancy = stats["expectancy"]
 
     report.total_fees = float(
-        sum(
-            float(getattr(t, "fees", None).total) if getattr(t, "fees", None) else 0.0
-            for t in trades
-        )
+        sum(float(getattr(t, "fees", None).total) if getattr(t, "fees", None) else 0.0 for t in trades)
     )
     report.turnover = float(sum(float(getattr(t, "gross", 0.0)) for t in trades))
 

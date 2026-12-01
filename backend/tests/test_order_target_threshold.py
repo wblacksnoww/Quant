@@ -22,8 +22,6 @@ BTC/USDT     76,000          7,600,000   95,000
 
 from __future__ import annotations
 
-from datetime import date, datetime
-
 import pandas as pd
 import pytest
 
@@ -87,7 +85,7 @@ def _run(
 
 def test_threshold_is_a_plain_amount():
     """门槛是金额（元），不是"多少个标的"。"""
-    assert REBALANCE_MIN_AMOUNT == pytest.approx(100.0)
+    assert pytest.approx(100.0) == REBALANCE_MIN_AMOUNT
     # 曾经的写法会让门槛随价格线性放大到 6~7 个数量级；
     # 这里用一个宽松上界把那种回归挡住。
     assert REBALANCE_MIN_AMOUNT < 10_000
@@ -104,11 +102,7 @@ def test_threshold_does_not_scale_with_price():
     import quant.strategy.base as base_mod
 
     src = inspect.getsource(base_mod.Strategy.order_target_percent)
-    code_lines = [
-        line
-        for line in src.splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
+    code_lines = [line for line in src.splitlines() if line.strip() and not line.strip().startswith("#")]
     # 去掉 docstring 后不应再有 price * 100
     joined = "\n".join(code_lines)
     assert "price * 100" not in joined, "门槛又绑回标的价格了，高价标的会再次恒零成交"

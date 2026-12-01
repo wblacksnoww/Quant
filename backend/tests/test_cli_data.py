@@ -107,10 +107,18 @@ def test_factor_ic_runs_with_prices_but_no_fundamental(monkeypatch, capsys, tmp_
     prices = pd.DataFrame(rows)
 
     monkeypatch.setattr("quant.data.universe.cached_symbols", lambda store: sorted(prices["symbol"].unique()))
-    monkeypatch.setattr("quant.data.universe.load_prices", lambda *a, **k: (prices, {
-        "symbols": prices["symbol"].nunique(), "loaded": prices["symbol"].nunique(),
-        "missing": 0, "thin": 0,
-    }))
+    monkeypatch.setattr(
+        "quant.data.universe.load_prices",
+        lambda *a, **k: (
+            prices,
+            {
+                "symbols": prices["symbol"].nunique(),
+                "loaded": prices["symbol"].nunique(),
+                "missing": 0,
+                "thin": 0,
+            },
+        ),
+    )
     empty = FundamentalStore(root=tmp_path / "fund")
     monkeypatch.setattr("quant.data.fundamental_store.FundamentalStore", lambda *a, **k: empty)
 

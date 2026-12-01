@@ -1913,11 +1913,19 @@ export interface components {
              * @default 0.0003
              */
             commission_rate: number;
+            /** Funding Hours */
+            funding_hours?: number | null;
+            /** Funding Rate 8H */
+            funding_rate_8h?: number | null;
+            /** Instrument */
+            instrument?: ("spot" | "perp") | null;
             /**
              * Min Commission
              * @default 5
              */
             min_commission: number;
+            /** Short Borrow Rate Annual */
+            short_borrow_rate_annual?: number | null;
             /**
              * Slippage Bps
              * @default 0
@@ -2048,6 +2056,11 @@ export interface components {
             code: string;
             /** End */
             end: string | null;
+            /**
+             * File
+             * @default
+             */
+            file: string;
             /**
              * Market
              * @default CN

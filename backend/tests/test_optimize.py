@@ -273,9 +273,7 @@ def test_overfitting_caveat_flags_insufficient_trades(context):
     assert caveat["min_trades_for_significance"] >= 15
     assert any("笔成交" in line for line in caveat["caveats"])
     # 门槛应随样本长度下降：样本越长，同样的交易数越有说服力
-    longer = Optimizer._summary_search_caveat(
-        trials, _request(start=date(2015, 1, 1), end=date(2024, 6, 30))
-    )
+    longer = Optimizer._summary_search_caveat(trials, _request(start=date(2015, 1, 1), end=date(2024, 6, 30)))
     assert longer["min_trades_for_significance"] < caveat["min_trades_for_significance"]
 
 
@@ -293,7 +291,6 @@ def test_search_result_carries_overfitting_section(context):
         assert "expected_max_sharpe_noise" in section
         assert "deflated_sharpe" in section
         assert isinstance(section.get("caveats"), list)
-
 
 
 def test_cancellation_stops_early(context):

@@ -190,11 +190,11 @@ def next_trading_day(day: date, market: Market | None = None) -> date:
 # 一个交易日的常规交易分钟数。只用于把「交易日」单位的参数换算成 bar 数；
 # 日线恒为 1，因此既有回测基线不受影响。
 _SESSION_MINUTES: dict[Market, int] = {
-    Market.CN: 240,       # 9:30-11:30 + 13:00-15:00
-    Market.US: 390,       # 9:30-16:00
-    Market.HK: 330,       # 9:30-12:00 + 13:00-16:00
+    Market.CN: 240,  # 9:30-11:30 + 13:00-15:00
+    Market.US: 390,  # 9:30-16:00
+    Market.HK: 330,  # 9:30-12:00 + 13:00-16:00
     Market.CRYPTO: 1440,  # 7×24
-    Market.FUND: 1440,    # 净值日按自然日
+    Market.FUND: 1440,  # 净值日按自然日
 }
 _BAR_MINUTES: dict[str, int] = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60}
 

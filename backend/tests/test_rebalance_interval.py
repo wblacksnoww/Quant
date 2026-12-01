@@ -215,8 +215,7 @@ def test_native_1m_throttles_rebalancing():
     r = _run_native_multi()
     assert r.status == "finished"
     assert len(r.trades) <= 10, (
-        f"1m 下不该逐 bar 调仓，实际成交 {len(r.trades)} 笔 —— "
-        "C++ 侧 bars_per_day 换算可能没生效"
+        f"1m 下不该逐 bar 调仓，实际成交 {len(r.trades)} 笔 —— C++ 侧 bars_per_day 换算可能没生效"
     )
 
 
@@ -236,6 +235,4 @@ def test_native_old_semantics_would_overtrade(monkeypatch):
 
     monkeypatch.setattr(bt, "bars_per_session_day", lambda *a, **k: 1)
     r = _run_native_multi()
-    assert len(r.trades) > 100, (
-        f"模拟旧语义应产生大量换手，实际只有 {len(r.trades)} 笔"
-    )
+    assert len(r.trades) > 100, f"模拟旧语义应产生大量换手，实际只有 {len(r.trades)} 笔"

@@ -400,9 +400,7 @@ class PaperEngine(BaseEngine):
                         continue
                     # 分钟回放必须带 freq：否则策略侧按日线解释时间戳，
                     # 新闻 PIT 与事件窗口会整体漂移到当天 00:00。
-                    bars[symbol] = bar_from_frame(
-                        frames[symbol], i, symbol, freq=self.config.bar_interval
-                    )
+                    bars[symbol] = bar_from_frame(frames[symbol], i, symbol, freq=self.config.bar_interval)
                     indexes[symbol] = i
                 moment = pd.Timestamp(day).to_pydatetime().replace(tzinfo=CN_TZ)
             else:
@@ -431,9 +429,7 @@ class PaperEngine(BaseEngine):
         # 刷新间隔默认"尽可能快"：由 RefreshPacer 按 FASTEST_REFRESH_SECONDS 限速，
         # 并在价格无变化时自适应退避。日线模式一根 bar 只有一个价，退避后自然
         # 收敛到 poll_interval 附近，不会出现无意义的空转。
-        configured = (
-            self.options.refresh_interval if minute else self.options.poll_interval
-        )
+        configured = self.options.refresh_interval if minute else self.options.poll_interval
         pacer = RefreshPacer(
             base=max(FASTEST_REFRESH_SECONDS, float(configured or 0.0)),
             backoff_max=float(self.options.backoff_max),
@@ -490,9 +486,7 @@ class PaperEngine(BaseEngine):
                     price = prices.get(symbol)
                     if not price:
                         continue
-                    live_frames[symbol] = upsert_bucket_row(
-                        live_frames[symbol], bucket, float(price)
-                    )
+                    live_frames[symbol] = upsert_bucket_row(live_frames[symbol], bucket, float(price))
                     i = len(live_frames[symbol]) - 1
                     bars[symbol] = bar_from_frame(
                         live_frames[symbol], i, symbol, freq=self.config.bar_interval

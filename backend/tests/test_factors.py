@@ -40,7 +40,9 @@ from quant.factors.engine import (
 # --------------------------------------------------------------------------- #
 # 构造数据
 # --------------------------------------------------------------------------- #
-def _price_panel(n_symbols: int = 30, n_days: int = 120, seed: int = 7, noise: float = 0.0005) -> pd.DataFrame:
+def _price_panel(
+    n_symbols: int = 30, n_days: int = 120, seed: int = 7, noise: float = 0.0005
+) -> pd.DataFrame:
     """构造 ``n_symbols`` 只标的的日线长表。
 
     每只标的的日收益恒等于 ``0.002 × signal``，signal 在 [-1, 1] 等距分布。

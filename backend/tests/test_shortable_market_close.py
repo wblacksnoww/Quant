@@ -44,16 +44,23 @@ CASH = 100_000.0
 def _seed_position(account: Account) -> None:
     """直接记一笔买入成交建仓，避开成交量限制等与本用例无关的行为。"""
     account.mark_price(SYMBOL, PRICE)
-    account.apply_fill(Fill(
-        order_id="seed", symbol=SYMBOL, side=Side.BUY,
-        quantity=950.0, price=PRICE, dt=datetime(2026, 1, 1),
-        fees=FeeBreakdown.zero(),
-    ))
+    account.apply_fill(
+        Fill(
+            order_id="seed",
+            symbol=SYMBOL,
+            side=Side.BUY,
+            quantity=950.0,
+            price=PRICE,
+            dt=datetime(2026, 1, 1),
+            fees=FeeBreakdown.zero(),
+        )
+    )
 
 
 def _make_broker(account: Account, bus: EventBus) -> SimBroker:
     return SimBroker(
-        account, bus,
+        account,
+        bus,
         matching=MatchingEngine(cost_model=CostModel.for_market("CRYPTO")),
     )
 
@@ -132,7 +139,9 @@ def test_live_full_close_is_not_mistaken_for_short_open() -> None:
     _seed_position(account)
     pos = account.get_position(SYMBOL)
     live = LiveBroker(
-        account, _FakeAdapter(), bus,
+        account,
+        _FakeAdapter(),
+        bus,
         cost_model=CostModel.for_market("CRYPTO"),
     )
 
@@ -152,11 +161,17 @@ def _synthetic_frame(n: int = 1200) -> pd.DataFrame:
     rows = []
     for i in range(n):
         price *= 1.012 if (i // 28) % 2 == 0 else 0.988
-        rows.append({
-            "date": base + timedelta(minutes=i),
-            "open": price, "high": price * 1.001, "low": price * 0.999,
-            "close": price, "volume": 100.0, "amount": price * 100.0,
-        })
+        rows.append(
+            {
+                "date": base + timedelta(minutes=i),
+                "open": price,
+                "high": price * 1.001,
+                "low": price * 0.999,
+                "close": price,
+                "volume": 100.0,
+                "amount": price * 100.0,
+            }
+        )
     return pd.DataFrame(rows)
 
 
@@ -206,7 +221,9 @@ def test_native_python_equivalence_on_1m_crypto(strategy_id: str, params: dict) 
     original = core_native.HAS_NATIVE
     try:
         core_native.HAS_NATIVE = True
-        cpp = BacktestEngine(_config(strategy_id, params, frame, "eq_cpp"), data, frames={SYMBOL: frame}).run()
+        cpp = BacktestEngine(
+            _config(strategy_id, params, frame, "eq_cpp"), data, frames={SYMBOL: frame}
+        ).run()
         core_native.HAS_NATIVE = False
         py = BacktestEngine(_config(strategy_id, params, frame, "eq_py"), data, frames={SYMBOL: frame}).run()
     finally:
@@ -218,7 +235,6 @@ def test_native_python_equivalence_on_1m_crypto(strategy_id: str, params: dict) 
     assert _curve(cpp) == _curve(py), "权益曲线不一致"
     # 精确锁死本 bug：Python 路径不得出现「平仓单被当成裸卖空」这类拒单。
     bad = [
-        o for o in py.orders
-        if o["status"] == "rejected" and "开空保证金不足" in str(o.get("reason") or "")
+        o for o in py.orders if o["status"] == "rejected" and "开空保证金不足" in str(o.get("reason") or "")
     ]
     assert not bad, f"{len(bad)} 笔平仓单被误判为开空而拒单"

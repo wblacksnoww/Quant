@@ -221,7 +221,17 @@ def _two_period_rows() -> pd.DataFrame:
         frame[col] = pd.to_datetime(frame[col])
     frame["period"] = frame["report_date"].map(period_label)
     frame["board"] = frame["code"].map(board_of)
-    for col in ("revenue", "bps", "roe", "ocfps", "gross_margin", "revenue_yoy", "net_profit_yoy", "name", "industry"):
+    for col in (
+        "revenue",
+        "bps",
+        "roe",
+        "ocfps",
+        "gross_margin",
+        "revenue_yoy",
+        "net_profit_yoy",
+        "name",
+        "industry",
+    ):
         frame[col] = None
     return frame
 
