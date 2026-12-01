@@ -37,12 +37,12 @@ export interface BpDef {
 }
 
 const GROUPS: { key: BpDef['group']; label: string; color: string }[] = [
-  { key: 'const', label: '常数', color: '#94a3b8' },
-  { key: 'data', label: '数据', color: '#a78bfa' },
-  { key: 'indicator', label: '指标', color: '#3b82f6' },
-  { key: 'arith', label: '运算', color: '#64748b' },
-  { key: 'compare', label: '比较 / 交叉', color: '#f59e0b' },
-  { key: 'logic', label: '逻辑', color: '#10b981' },
+  { key: 'const', label: '常数', color: 'var(--bp-const)' },
+  { key: 'data', label: '数据', color: 'var(--bp-data)' },
+  { key: 'indicator', label: '指标', color: 'var(--bp-indicator)' },
+  { key: 'arith', label: '运算', color: 'var(--bp-arith)' },
+  { key: 'compare', label: '比较 / 交叉', color: 'var(--bp-compare)' },
+  { key: 'logic', label: '逻辑', color: 'var(--bp-logic)' },
 ]
 
 const PERIOD_PARAM: BpParamDef = { key: 'period', label: '周期', def: 20, min: 2, max: 500, step: 1 }
@@ -218,7 +218,10 @@ export const BP_DEFS: Record<string, BpDef> = buildDefs()
 
 export const GROUP_META = Object.fromEntries(GROUPS.map((g) => [g.key, g]))
 
-export const EDGE_COLORS: Record<PortKind, string> = { value: '#22d3ee', bool: '#f59e0b' }
+export const EDGE_COLORS: Record<PortKind, string> = {
+  value: 'var(--bp-edge-value)',
+  bool: 'var(--bp-edge-bool)',
+}
 
 /** 画布节点数据（React Flow v12 泛型要求 type alias，便于满足 Record<string, unknown>） */
 export type BpNodeData = {

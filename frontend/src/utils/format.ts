@@ -5,7 +5,7 @@ export function cx(...parts: Array<string | false | null | undefined>): string {
 }
 
 export function fmtNumber(value: number | null | undefined, digits = 2): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return '—'
+  if (value === null || value === undefined || Number.isNaN(value)) return '-'
   return value.toLocaleString('zh-CN', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
@@ -14,7 +14,7 @@ export function fmtNumber(value: number | null | undefined, digits = 2): string 
 
 /** 金额：大额自动切换到万/亿，保持卡片不溢出。 */
 export function fmtMoney(value: number | null | undefined, digits = 2): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return '—'
+  if (value === null || value === undefined || Number.isNaN(value)) return '-'
   const abs = Math.abs(value)
   if (abs >= 1e8) return `${(value / 1e8).toFixed(digits)} 亿`
   if (abs >= 1e4) return `${(value / 1e4).toFixed(digits)} 万`
@@ -22,18 +22,18 @@ export function fmtMoney(value: number | null | undefined, digits = 2): string {
 }
 
 export function fmtPct(value: number | null | undefined, digits = 2): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return '—'
+  if (value === null || value === undefined || Number.isNaN(value)) return '-'
   return `${(value * 100).toFixed(digits)}%`
 }
 
 export function fmtSignedPct(value: number | null | undefined, digits = 2): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return '—'
+  if (value === null || value === undefined || Number.isNaN(value)) return '-'
   const text = `${(value * 100).toFixed(digits)}%`
   return value > 0 ? `+${text}` : text
 }
 
 export function fmtCompact(value: number | null | undefined): string {
-  if (value === null || value === undefined || Number.isNaN(value)) return '—'
+  if (value === null || value === undefined || Number.isNaN(value)) return '-'
   const abs = Math.abs(value)
   if (abs >= 1e8) return `${(value / 1e8).toFixed(2)}亿`
   if (abs >= 1e4) return `${(value / 1e4).toFixed(2)}万`
@@ -52,7 +52,7 @@ export function moveTone(value: unknown): 'up' | 'down' | undefined {
 
 /**
  * 后端把时间统一存成 **UTC 且不带时区后缀**（``2026-11-06T11:59:47``），
- * 直接 slice 会把 UTC 当本地时间显示——北京时间用户的「最后登录」会差 8 小时，
+ * 直接 slice 会把 UTC 当本地时间显示，北京时间用户的「最后登录」会差 8 小时，
  * 跨零点时日期也会差一天。这里补上 Z 按 UTC 解析，再交给本地时区格式化。
  * 带时区的时间串（``Z`` / ``+08:00``）原样解析，纯日期（``2026-11-06``）不参与换算。
  */
@@ -71,14 +71,14 @@ function localDate(date: Date): string {
 }
 
 export function fmtDate(value: string | null | undefined): string {
-  if (!value) return '—'
+  if (!value) return '-'
   if (value.length <= 10) return value.slice(0, 10)
   const date = parseServerTime(value)
   return date ? localDate(date) : value.slice(0, 10)
 }
 
 export function fmtDateTime(value: string | null | undefined): string {
-  if (!value) return '—'
+  if (!value) return '-'
   if (value.length <= 10) return value.slice(0, 10)
   const date = parseServerTime(value)
   if (!date) return value.replace('T', ' ').slice(0, 19)
@@ -97,7 +97,7 @@ export function todayISO(offsetDays = 0): string {
  * 日线只有日期，00:00:00 的时间部分不展示。
  */
 export function fmtBarTime(value: string | null | undefined): string {
-  if (!value) return '—'
+  if (!value) return '-'
   const text = value.replace('T', ' ')
   const [date, time] = text.split(' ')
   if (!time || time.startsWith('00:00:00')) return date.slice(0, 10)
@@ -111,7 +111,7 @@ export function yearsAgoISO(years = 3): string {
 }
 
 export function durationText(seconds: number | null | undefined): string {
-  if (seconds === null || seconds === undefined) return '—'
+  if (seconds === null || seconds === undefined) return '-'
   if (seconds < 60) return `${seconds.toFixed(1)} 秒`
   const minutes = Math.floor(seconds / 60)
   const rest = Math.round(seconds % 60)
@@ -295,7 +295,7 @@ const RISK_PRESET_LABELS: Record<string, string> = {
 }
 
 export function riskPresetLabel(key: string | null | undefined): string {
-  if (!key) return '—'
+  if (!key) return '-'
   return RISK_PRESET_LABELS[key] ?? key
 }
 
@@ -314,7 +314,7 @@ const EXIT_REASON_LABELS: Record<string, string> = {
 
 /** 订单/成交 tag 的中文展示（未知 tag 原样返回）。 */
 export function reasonLabel(value: string | null | undefined): string {
-  if (!value) return '—'
+  if (!value) return '-'
   return EXIT_REASON_LABELS[value] ?? value
 }
 

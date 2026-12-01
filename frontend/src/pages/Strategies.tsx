@@ -15,17 +15,17 @@ import { cx } from '../utils/format'
 function paramRange(param: StrategyParam): string {
   if (param.choices && param.choices.length > 0) return param.choices.join(' / ')
   if (param.min !== null && param.min !== undefined && param.max !== null && param.max !== undefined) {
-    return `${param.min} — ${param.max}`
+    return `${param.min} ~ ${param.max}`
   }
   if (param.min !== null && param.min !== undefined) return `≥ ${param.min}`
   if (param.max !== null && param.max !== undefined) return `≤ ${param.max}`
-  return '—'
+  return '-'
 }
 
 function defaultText(param: StrategyParam): string {
   if (typeof param.default === 'boolean') return param.default ? '是' : '否'
   if (param.type === 'json') return '（网页生成）'
-  if (param.default === null || param.default === undefined) return '—'
+  if (param.default === null || param.default === undefined) return '-'
   if (typeof param.default === 'object') return '（结构化）'
   return String(param.default)
 }
@@ -160,7 +160,7 @@ export function StrategiesPage() {
         <div className="divider" />
         <div className="tiny faint">
           做多/做空不是两套策略，而是同一策略的两种运行方向：选做空时框架把买卖信号整体翻转。
-          至于能不能真的做空，还取决于市场——A 股与场内股票 ETF 不可做空，美股、港股（指定名单）、
+          至于能不能真的做空，还取决于市场，A 股与场内股票 ETF 不可做空，美股、港股（指定名单）、
           虚拟货币可以。
         </div>
       </Card>
@@ -214,7 +214,7 @@ export function StrategiesPage() {
                           <td className="tiny faint">{param.type}</td>
                           <td className="num">{defaultText(param)}</td>
                           <td className="tiny faint">{paramRange(param)}</td>
-                          <td className="tiny">{param.description || '—'}</td>
+                          <td className="tiny">{param.description || '-'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -226,7 +226,7 @@ export function StrategiesPage() {
                 <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
                   <Badge tone="accent">做多</Badge>
                   <span className="tiny" style={{ flex: 1 }}>
-                    {strategy.long_note || strategy.description || '—'}
+                    {strategy.long_note || strategy.description || '-'}
                   </span>
                 </div>
                 <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
@@ -285,7 +285,7 @@ export function StrategiesPage() {
                   const isGraph = spec != null && (spec as CustomGraphSpec).version === 2 && 'nodes' in spec
                   const nodeCount = isGraph ? (spec as CustomGraphSpec).nodes.length : 0
                   const position =
-                    spec?.position_pct != null ? `${Math.round(spec.position_pct * 100)}%` : '—'
+                    spec?.position_pct != null ? `${Math.round(spec.position_pct * 100)}%` : '-'
                   const stop =
                     spec?.stop_loss != null && spec.stop_loss > 0
                       ? `${Math.round(spec.stop_loss * 100)}%`
@@ -326,7 +326,7 @@ export function StrategiesPage() {
                       </td>
                       <td className="small">
                         {isGraph ? (
-                          <span className="tiny faint">—</span>
+                          <span className="tiny faint">-</span>
                         ) : (
                           ((spec as CustomSpec | null)?.exit ?? []).map((cond, i) => (
                             <div key={i} className="mono tiny">

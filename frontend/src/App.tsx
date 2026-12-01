@@ -65,7 +65,10 @@ export default function App() {
     return (
       <div className="login-page">
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
-          <div className="brand-mark" style={{ width: 46, height: 46, borderRadius: 13, fontSize: 20 }}>
+          <div
+            className="brand-mark"
+            style={{ width: 46, height: 46, borderRadius: 'var(--radius)', fontSize: 20 }}
+          >
             Q
           </div>
           <span className="spinner" style={{ width: 22, height: 22 }} />

@@ -132,7 +132,7 @@ export function SwitchStrategyModal({
               value={customId ?? ''}
               onChange={(event) => setCustomId(event.target.value ? Number(event.target.value) : null)}
             >
-              <option value="">— 请选择 —</option>
+              <option value="">请选择</option>
               {customs.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}

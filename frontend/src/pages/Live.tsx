@@ -313,7 +313,7 @@ export function LivePage() {
               </Field>
               <Field
                 label="通道"
-                hint={adapterMeta ? `支持市场：${adapterMeta.markets.join(' / ') || '—'}` : ''}
+                hint={adapterMeta ? `支持市场：${adapterMeta.markets.join(' / ') || '-'}` : ''}
               >
                 <select
                   className="select"
@@ -347,7 +347,7 @@ export function LivePage() {
                     setCredentialId(event.target.value ? Number(event.target.value) : null)
                   }
                 >
-                  <option value="">— 请选择 —</option>
+                  <option value="">请选择</option>
                   {brokerCredentials.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
@@ -490,7 +490,7 @@ export function LivePage() {
                 <dt>已推进</dt>
                 <dd>{state.steps} 步</dd>
                 <dt>最近对账</dt>
-                <dd>{state.reconcile_at ? fmtDateTime(state.reconcile_at) : '—'}</dd>
+                <dd>{state.reconcile_at ? fmtDateTime(state.reconcile_at) : '-'}</dd>
               </dl>
               {state.error && <Banner kind="danger">{state.error}</Banner>}
             </div>
@@ -606,7 +606,7 @@ export function LivePage() {
                           {item.limit_price ? fmtNumber(item.limit_price, 4) : '市价'}
                         </td>
                         <td>{item.status}</td>
-                        <td className="mono tiny">{String(item.meta?.external_id ?? '—')}</td>
+                        <td className="mono tiny">{String(item.meta?.external_id ?? '-')}</td>
                       </tr>
                     ))}
                   </tbody>

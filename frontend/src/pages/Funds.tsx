@@ -317,7 +317,7 @@ export function FundsPage() {
                 {suggestions.map((item) => (
                   <button key={item.symbol} type="button" className="suggest-item" onClick={() => pick(item)}>
                     <span className="mono strong">{item.code ?? item.symbol}</span>
-                    <span>{item.name || '—'}</span>
+                    <span>{item.name || '-'}</span>
                     <span className="tiny faint" style={{ marginLeft: 'auto' }}>
                       {marketLabel(item.market)} · {item.board}
                     </span>
@@ -338,7 +338,7 @@ export function FundsPage() {
                     <IconRefresh />
                   </Button>
                 </div>
-                <div className="tiny faint">{nav?.name || '—'}</div>
+                <div className="tiny faint">{nav?.name || '-'}</div>
                 <NavChart points={nav?.points ?? []} height={220} />
               </div>
             )}
@@ -382,7 +382,7 @@ export function FundsPage() {
                 {holdings.map((item) => (
                   <tr key={item.symbol}>
                     <td className="mono strong">{item.symbol.replace('FUND:', '')}</td>
-                    <td>{item.name || '—'}</td>
+                    <td>{item.name || '-'}</td>
                     <td className="right num">{fmtNumber(item.shares, 2)}</td>
                     <td className="right num">{fmtNumber(item.avg_cost, 4)}</td>
                     <td className="right num">{fmtNumber(item.nav, 4)}</td>
@@ -430,7 +430,7 @@ export function FundsPage() {
               <tbody>
                 {trades.map((item) => (
                   <tr key={item.id}>
-                    <td className="tiny">{item.trade_date || '—'}</td>
+                    <td className="tiny">{item.trade_date || '-'}</td>
                     <td className="mono">{item.symbol.replace('FUND:', '')}</td>
                     <td>
                       <Badge tone={item.side === 'subscribe' ? 'accent' : 'warn'}>
@@ -442,7 +442,7 @@ export function FundsPage() {
                     <td className="right num">{fmtMoney(item.amount)}</td>
                     <td className="right num tiny">{fmtNumber(item.fee_rate * 100, 3)}%</td>
                     <td className="right num">{fmtMoney(item.fee)}</td>
-                    <td className="tiny faint">{item.note || '—'}</td>
+                    <td className="tiny faint">{item.note || '-'}</td>
                     <td className="right">
                       <Button size="sm" variant="ghost" onClick={() => void remove(item.id)}>
                         <IconTrash />

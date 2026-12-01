@@ -1,65 +1,133 @@
 /* ------------------------------------------------------------------------- */
-/* 设计令牌 —— 瑞士网格（International Typographic Style）                     */
+/* 设计令牌：未来玻璃（Future Glass）                                        */
 /*                                                                            */
-/* 三条纪律，改样式前先读：                                                     */
+/* 全站单一主题锁：所有颜色、圆角、阴影、动效只从这里取，组件里不写死色值。      */
 /*                                                                            */
-/* 1. 层级靠「字号 / 字重 / 留白」建立，不靠颜色和阴影。                        */
-/*    所以这里只有一套中性灰阶 + 一个强调色，彩色只出现在语义处（涨跌、警告）。   */
-/* 2. 网格是 8px 基线，间距只能取 --s1 ~ --s8。不要写 15px / 22px 这类裸值。    */
-/* 3. 圆角 3px、1px 细线、无渐变、无投影。装饰越少，密度越高的界面越耐看。      */
+/* 1. 深靛蓝宇宙底 #0A0B1A + 三处径向渐变；毛玻璃靠 bg-white/5 +              */
+/*    backdrop-blur + 1px hairline 边框表达，不靠实色块堆叠。                  */
+/* 2. 品牌渐变 #7C3AED → #EC4899 只用于 CTA、选中态、标题与图表主线；         */
+/*    第三色 #06B6D4 用于实时/在线等状态。涨跌红绿是独立的语义色（A 股口径），  */
+/*    不参与品牌表达，避免粉紫和涨红混淆。                                     */
+/* 3. 数据密集区（表头、下拉、模态）用 --surface-solid 实心底，保证可读性；     */
+/*    卡片与容器才用半透明玻璃。                                               */
+/* 4. 暗色默认，[data-theme="light"] 覆盖同一套变量，不引入第二套配色。        */
 /* ------------------------------------------------------------------------- */
 
+/* 字体自托管在 public/fonts，同源加载，不依赖 CDN。latin 子集 + 系统中文回退 */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/inter-latin-var.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-latin-var.woff2') format('woff2');
+}
+
 :root {
-  /* --- 表面：中性近黑，不带蓝调 --------------------------------------- */
-  /* 旧色值是 #080b11（偏蓝的深蓝黑），配蓝紫渐变会有"AI 生成感"。          */
-  /* 改成纯中性灰阶后，涨跌红绿与强调色才有对比度可言。                     */
-  --bg: #0a0a0b;
-  --bg-elevated: #0e0e10;
-  --panel: #121214;
-  --panel-2: #171719;
-  --panel-3: #1d1d20;
+  color-scheme: dark;
 
-  /* --- 线：瑞士风格的主角，用透明度而非实色，才能叠在任何表面上 ---------- */
-  --border: rgba(255, 255, 255, 0.13);
-  --border-soft: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.22);
+  /* --- 宇宙底 ------------------------------------------------------------ */
+  --bg: #0a0b1a;
+  --bg-elevated: rgba(13, 14, 32, 0.72);
+  --bg-grad-a: rgba(124, 58, 237, 0.3);
+  --bg-grad-b: rgba(236, 72, 153, 0.2);
+  --bg-grad-c: rgba(6, 182, 212, 0.16);
 
-  /* --- 文字：暖白而非纯白，避免刺眼；三档足够拉开层级 -------------------- */
-  --text: #f3f3f0;
-  --text-dim: #a4a49e;
-  --text-faint: #6c6c67;
+  /* --- 玻璃表面 ---------------------------------------------------------- */
+  --panel: rgba(255, 255, 255, 0.05);
+  --panel-2: rgba(255, 255, 255, 0.075);
+  --panel-3: rgba(255, 255, 255, 0.105);
+  --glass: rgba(255, 255, 255, 0.05);
+  --glass-2: rgba(255, 255, 255, 0.03);
+  --glass-hi: rgba(255, 255, 255, 0.09);
 
-  /* --- 强调：冷钴蓝，只用于焦点环、链接、图表主线、选中态 ---------------- */
-  /* 主按钮不用它 —— 见 .btn-primary 的反色处理。                           */
-  --accent: #6b7cf5;
-  --accent-2: #8b97ff;
-  --accent-soft: rgba(107, 124, 245, 0.1);
+  /* 表格表头 / 下拉 / 模态等需要不透底的地方 */
+  --surface-solid: #11122a;
+  --surface-solid-2: #171935;
 
-  /* --- 语义色：涨红跌绿（A 股口径），不参与品牌表达 ---------------------- */
+  /* --- 细线 -------------------------------------------------------------- */
+  --hair: rgba(255, 255, 255, 0.09);
+  --hair-soft: rgba(255, 255, 255, 0.055);
+  --hair-strong: rgba(255, 255, 255, 0.17);
+  --border: rgba(255, 255, 255, 0.17);
+  --border-soft: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.3);
+
+  /* --- 文字 -------------------------------------------------------------- */
+  --text: #f8fafc;
+  --text-dim: rgba(248, 250, 252, 0.72);
+  --text-faint: rgba(248, 250, 252, 0.46);
+
+  /* --- 品牌 -------------------------------------------------------------- */
+  /* 强调色用亮紫，保证在深靛蓝底上有足够对比；深紫只做渐变起点 */
+  --violet: #7c3aed;
+  --pink: #ec4899;
+  --cyan: #06b6d4;
+  --accent: #a855f7;
+  --accent-2: #c084fc;
+  --accent-soft: rgba(124, 58, 237, 0.16);
+  --grad: linear-gradient(135deg, #7c3aed 0%, #ec4899 100%);
+  --grad-cyan: linear-gradient(135deg, #06b6d4 0%, #7c3aed 100%);
+  --grad-soft: linear-gradient(135deg, rgba(124, 58, 237, 0.18), rgba(236, 72, 153, 0.18));
+
+  /* --- 图表专用：ECharts 画在 canvas 上，CSS 变量不可见，需显式色值 -------- */
+  --chart-violet-30: rgba(124, 58, 237, 0.3);
+  --chart-violet-0: rgba(124, 58, 237, 0);
+  --chart-pink-04: rgba(236, 72, 153, 0.04);
+  --chart-pink-26: rgba(236, 72, 153, 0.26);
+  --chart-up-vol: rgba(255, 93, 108, 0.55);
+  --chart-down-vol: rgba(46, 204, 143, 0.55);
+  --chart-slider-track: rgba(127, 127, 160, 0.07);
+  --chart-slider-fill: rgba(124, 58, 237, 0.16);
+  --chart-cyan-14: rgba(6, 182, 212, 0.14);
+
+  /* --- 蓝图节点：六组分类色 + 两种连线色，组件只引用 var() ---------------- */
+  --bp-const: #94a3b8;
+  --bp-data: #a78bfa;
+  --bp-indicator: #3b82f6;
+  --bp-arith: #64748b;
+  --bp-compare: #f59e0b;
+  --bp-logic: #10b981;
+  --bp-edge-value: #06b6d4;
+  --bp-edge-bool: #e0a44a;
+
+  /* --- 语义色：涨红跌绿，A 股口径，独立于品牌 ---------------------------- */
   --up: #ff5a5f;
-  --up-soft: rgba(255, 90, 95, 0.1);
+  --up-soft: rgba(255, 90, 95, 0.12);
   --down: #29c47b;
-  --down-soft: rgba(41, 196, 123, 0.1);
+  --down-soft: rgba(41, 196, 123, 0.12);
   --warn: #e0a44a;
-  --warn-soft: rgba(224, 164, 74, 0.1);
+  --warn-soft: rgba(224, 164, 74, 0.12);
 
-  /* --- 形状：3px 是"方形但有打磨"，0 太硬、8px 太软 ---------------------- */
-  --radius: 3px;
-  --radius-sm: 3px;
+  /* --- 形状：同一套圆角阶梯 ---------------------------------------------- */
+  --radius-sm: 10px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
   --radius-pill: 999px;
-  --shadow: 0 1px 0 rgba(255, 255, 255, 0.03);
-  --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.5);
 
-  /* --- 动效：一条曲线 + 三档时长，所有可交互元素共用 -------------------- */
-  /* 曲线接近线性、末端急停，比 ease 更"机械"，才配得上网格的硬边。         */
-  /* 时长压到 90ms：以前 120ms 的颜色渐变在暗底上像蒙了层雾，慢且糊。      */
-  /* 按下统一用 0s —— 迟滞哪怕 60ms，按钮也会显得"粘手"。                  */
-  --ease: cubic-bezier(0.2, 0, 0, 1);
-  --dur-1: 90ms; /* 悬停 / 按下 / 下划线 */
-  --dur-2: 160ms; /* 面板、浮层 */
-  --dur-3: 320ms; /* 进度、数据条 */
+  /* --- 阴影：轻微内高光 + 大范围柔光，不叠硬边 --------------------------- */
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 24px 48px -24px rgba(0, 0, 0, 0.65);
+  --shadow-pop:
+    0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 30px 80px -20px rgba(0, 0, 0, 0.75),
+    0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-glow: 0 18px 42px -14px rgba(124, 58, 237, 0.5);
 
-  /* --- 间距：8px 基线。所有 padding/gap/margin 都从这里取 ---------------- */
+  /* --- 动效 -------------------------------------------------------------- */
+  --ease: cubic-bezier(0.25, 1, 0.5, 1); /* ease-out-quart */
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-1: 180ms;
+  --dur-2: 300ms;
+  --dur-3: 520ms;
+
+  /* --- 间距：8px 基线 ---------------------------------------------------- */
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -69,7 +137,7 @@
   --s7: 48px;
   --s8: 64px;
 
-  /* --- 字号：严格的六级阶梯，不出现 12.5 / 13.5 这类中间值 -------------- */
+  /* --- 字号 -------------------------------------------------------------- */
   --fs-xs: 11px;
   --fs-sm: 12px;
   --fs-md: 13px;
@@ -78,11 +146,71 @@
   --fs-xl: 24px;
   --fs-2xl: 32px;
 
-  --sidebar: 232px;
-  --mono: ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+  --sidebar: 240px;
+  --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   --sans:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
-    'Noto Sans SC', ui-sans-serif, sans-serif;
+    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Noto Sans SC', ui-sans-serif, sans-serif;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 亮色主题：同一套 token，只换底色与透明度方向                                */
+/* ------------------------------------------------------------------------- */
+[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f4f2fb;
+  --bg-elevated: rgba(255, 255, 255, 0.72);
+  --bg-grad-a: rgba(124, 58, 237, 0.22);
+  --bg-grad-b: rgba(236, 72, 153, 0.16);
+  --bg-grad-c: rgba(6, 182, 212, 0.13);
+
+  --panel: rgba(255, 255, 255, 0.62);
+  --panel-2: rgba(255, 255, 255, 0.78);
+  --panel-3: rgba(255, 255, 255, 0.9);
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-2: rgba(255, 255, 255, 0.44);
+  --glass-hi: rgba(255, 255, 255, 0.86);
+
+  --surface-solid: #ffffff;
+  --surface-solid-2: #f7f5fd;
+
+  --hair: rgba(10, 11, 26, 0.09);
+  --hair-soft: rgba(10, 11, 26, 0.055);
+  --hair-strong: rgba(10, 11, 26, 0.16);
+  --border: rgba(10, 11, 26, 0.16);
+  --border-soft: rgba(10, 11, 26, 0.075);
+  --border-strong: rgba(10, 11, 26, 0.28);
+
+  --text: #0a0b1a;
+  --text-dim: rgba(10, 11, 26, 0.68);
+  --text-faint: rgba(10, 11, 26, 0.46);
+
+  --accent: #7c3aed;
+  --accent-2: #9333ea;
+  --accent-soft: rgba(124, 58, 237, 0.12);
+
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 24px 48px -24px rgba(10, 11, 26, 0.22);
+  --shadow-pop:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 30px 80px -20px rgba(10, 11, 26, 0.28),
+    0 0 0 1px rgba(10, 11, 26, 0.06);
+  --shadow-glow: 0 18px 42px -14px rgba(124, 58, 237, 0.32);
+
+  --chart-violet-30: rgba(124, 58, 237, 0.22);
+  --chart-pink-04: rgba(236, 72, 153, 0.03);
+  --chart-pink-26: rgba(236, 72, 153, 0.2);
+  --chart-slider-track: rgba(10, 11, 26, 0.06);
+  --chart-slider-fill: rgba(124, 58, 237, 0.14);
+  --chart-cyan-14: rgba(6, 182, 212, 0.12);
+
+  --bp-const: #64748b;
+  --bp-data: #7c3aed;
+  --bp-indicator: #2563eb;
+  --bp-arith: #475569;
+  --bp-compare: #d97706;
+  --bp-logic: #059669;
+  --bp-edge-value: #0891b2;
+  --bp-edge-bool: #b45309;
 }
 
 * {
@@ -97,7 +225,6 @@ body,
 
 body {
   margin: 0;
-  /* 无渐变、无光晕：底色本身就是设计。之前那两层 radial-gradient 是"AI 味"最重的一处 */
   background: var(--bg);
   color: var(--text);
   font-family: var(--sans);
@@ -106,6 +233,42 @@ body {
   letter-spacing: -0.006em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/* 宇宙背景层：三处径向渐变 + 极淡网格。fixed 且不吃点击，玻璃卡片才有东西可模糊 */
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  inset: -20%;
+  pointer-events: none;
+  z-index: -1;
+}
+
+body::before {
+  background:
+    radial-gradient(42% 36% at 16% 8%, var(--bg-grad-a) 0%, transparent 62%),
+    radial-gradient(36% 32% at 88% 14%, var(--bg-grad-b) 0%, transparent 62%),
+    radial-gradient(46% 42% at 58% 98%, var(--bg-grad-c) 0%, transparent 62%);
+  filter: blur(24px);
+}
+
+body::after {
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse at 50% 24%, #000 20%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 24%, #000 20%, transparent 78%);
+  opacity: 0.6;
+}
+
+[data-theme='light'] body::after {
+  background-image:
+    linear-gradient(rgba(10, 11, 26, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(10, 11, 26, 0.04) 1px, transparent 1px);
 }
 
 a {
@@ -121,7 +284,7 @@ a:hover {
 }
 
 ::selection {
-  background: var(--accent);
+  background: rgba(236, 72, 153, 0.4);
   color: #fff;
 }
 
@@ -131,14 +294,14 @@ a:hover {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--hair-strong);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--border-strong);
   background-clip: padding-box;
 }
 
@@ -151,9 +314,8 @@ h2,
 h3,
 h4 {
   margin: 0;
-  /* 瑞士风格：标题偏轻（500），靠尺寸和留白建立权重，而非加粗 */
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font-weight: 600;
+  letter-spacing: -0.025em;
   line-height: 1.25;
 }
 
@@ -161,9 +323,8 @@ p {
   margin: 0;
 }
 
-/* 键盘焦点统一走强调色细环；鼠标点击不显示，保持界面干净 */
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--cyan);
   outline-offset: 2px;
 }
 
@@ -174,4 +335,16 @@ textarea {
   font: inherit;
   color: inherit;
   letter-spacing: inherit;
+}
+
+/* 动效只动 transform / opacity，减少动效偏好下整体塌缩为静态 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }

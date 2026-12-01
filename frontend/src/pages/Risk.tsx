@@ -170,7 +170,7 @@ export function RiskPage() {
                     <td className="tiny mono">
                       {Object.entries(rule.params)
                         .map(([key, value]) => `${key}=${formatValue(rule.id, key, value)}`)
-                        .join(', ') || '—'}
+                        .join(', ') || '-'}
                     </td>
                     <td>
                       <Badge

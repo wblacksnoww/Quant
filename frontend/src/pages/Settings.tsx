@@ -474,19 +474,19 @@ export function SettingsPage() {
                   <dt>数据源</dt>
                   <dd>{info.data_provider}</dd>
                   <dt>可用数据源</dt>
-                  <dd>{info.available_providers.join(', ') || '—'}</dd>
+                  <dd>{info.available_providers.join(', ') || '-'}</dd>
                   <dt>字段加密</dt>
-                  <dd>{String(info.encryption.field_cipher ?? '—')}</dd>
+                  <dd>{String(info.encryption.field_cipher ?? '-')}</dd>
                   <dt>密钥派生</dt>
-                  <dd>{String(info.encryption.kdf ?? '—')}</dd>
+                  <dd>{String(info.encryption.kdf ?? '-')}</dd>
                   <dt>密钥指纹</dt>
-                  <dd className="mono tiny">{String(info.encryption.key_fingerprint ?? '—')}</dd>
+                  <dd className="mono tiny">{String(info.encryption.key_fingerprint ?? '-')}</dd>
                   <dt>令牌算法</dt>
-                  <dd>{String(info.encryption.jwt_algorithm ?? '—')}</dd>
+                  <dd>{String(info.encryption.jwt_algorithm ?? '-')}</dd>
                   <dt>访问令牌 TTL</dt>
-                  <dd>{String(info.auth.access_ttl ?? '—')} 秒</dd>
+                  <dd>{String(info.auth.access_ttl ?? '-')} 秒</dd>
                   <dt>刷新令牌 TTL</dt>
-                  <dd>{String(info.auth.refresh_ttl ?? '—')} 秒</dd>
+                  <dd>{String(info.auth.refresh_ttl ?? '-')} 秒</dd>
                   <dt>强制 2FA</dt>
                   <dd>{info.auth.require_totp ? '是' : '否'}</dd>
                   <dt>用户数</dt>
@@ -534,7 +534,7 @@ export function SettingsPage() {
                     {sessions.map((session) => (
                       <tr key={session.id}>
                         <td>
-                          <div className="mono tiny">{session.ip || '—'}</div>
+                          <div className="mono tiny">{session.ip || '-'}</div>
                           <div
                             className="tiny faint truncate"
                             style={{ maxWidth: 220 }}
@@ -603,7 +603,7 @@ export function SettingsPage() {
                     <td>
                       <Badge tone={item.kind === 'broker' ? 'warn' : 'accent'}>{item.kind}</Badge>
                     </td>
-                    <td className="tiny faint">{item.description || '—'}</td>
+                    <td className="tiny faint">{item.description || '-'}</td>
                     <td className="tiny faint">{fmtDateTime(item.updated_at ?? item.created_at)}</td>
                     <td className="right">
                       <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
@@ -803,9 +803,9 @@ export function SettingsPage() {
                       <td className="strong">{item.actor}</td>
                       <td className="mono tiny">{item.action}</td>
                       <td className="tiny faint truncate" style={{ maxWidth: 200 }}>
-                        {item.target || '—'}
+                        {item.target || '-'}
                       </td>
-                      <td className="mono tiny">{item.ip || '—'}</td>
+                      <td className="mono tiny">{item.ip || '-'}</td>
                       <td className="mono tiny faint" title={item.hash}>
                         {item.hash.slice(0, 12)}…
                       </td>
@@ -839,7 +839,7 @@ export function SettingsPage() {
       >
         <div className="col" style={{ gap: 12 }}>
           <div className="form-grid">
-            <Field label="用户名" hint="2–64 位">
+            <Field label="用户名" hint="2 至 64 位">
               <input
                 className="input"
                 value={newUsername}
@@ -937,7 +937,7 @@ export function SettingsPage() {
                   alt="两步验证二维码"
                   width={200}
                   height={200}
-                  style={{ borderRadius: 3, background: '#fff', padding: 6 }}
+                  style={{ borderRadius: 'var(--radius-sm)', background: '#fff', padding: 6 }}
                 />
                 <div className="tiny faint">用验证器扫码；扫不了就手动输入下方密钥</div>
               </div>

@@ -31,7 +31,7 @@ function loadIds(): string[] {
 }
 
 function changeText(value: number | null | undefined, digits = 2): string {
-  if (value === null || value === undefined) return '—'
+  if (value === null || value === undefined) return '-'
   return `${value >= 0 ? '+' : ''}${fmtNumber(value, digits)}`
 }
 
@@ -123,7 +123,7 @@ export function IndexCards() {
                   <div className="row" style={{ gap: 10 }}>
                     <span className={`num tiny ${tone}`}>{changeText(item.change)}</span>
                     <span className={`num tiny ${tone}`}>
-                      {item.change_pct === null ? '—' : fmtSignedPct(item.change_pct / 100)}
+                      {item.change_pct === null ? '-' : fmtSignedPct(item.change_pct / 100)}
                     </span>
                   </div>
                 </div>

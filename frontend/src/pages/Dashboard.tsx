@@ -94,11 +94,11 @@ export function DashboardPage() {
                       {health?.status === 'ok' ? '正常' : '异常'}
                     </span>
                   }
-                  sub={`${health?.env ?? info?.env ?? '—'} · v${health?.version ?? info?.version ?? '—'}`}
+                  sub={`${health?.env ?? info?.env ?? '-'} · v${health?.version ?? info?.version ?? '-'}`}
                 />
                 <Stat
                   label="运行时长"
-                  value={health ? uptimeText(health.uptime_seconds) : '—'}
+                  value={health ? uptimeText(health.uptime_seconds) : '-'}
                   sub={health?.database ? '数据库连接正常' : '数据库不可用'}
                   tone={health?.database ? undefined : 'warn'}
                 />
@@ -183,13 +183,13 @@ export function DashboardPage() {
                             <td
                               className={`right ${moveTone(Number(run.metrics?.total_return ?? 0)) ?? ''} num`}
                             >
-                              {run.status === 'finished' ? fmtSignedPct(run.metrics?.total_return) : '—'}
+                              {run.status === 'finished' ? fmtSignedPct(run.metrics?.total_return) : '-'}
                             </td>
                             <td className="right num">
-                              {run.status === 'finished' ? Number(run.metrics?.sharpe ?? 0).toFixed(2) : '—'}
+                              {run.status === 'finished' ? Number(run.metrics?.sharpe ?? 0).toFixed(2) : '-'}
                             </td>
                             <td className="right num down">
-                              {run.status === 'finished' ? fmtPct(run.metrics?.max_drawdown) : '—'}
+                              {run.status === 'finished' ? fmtPct(run.metrics?.max_drawdown) : '-'}
                             </td>
                             <td className="tiny faint nowrap">{fmtDateTime(run.created_at)}</td>
                           </tr>
@@ -235,8 +235,8 @@ export function DashboardPage() {
                           <tr key={item.file ?? item.symbol}>
                             <td className="strong mono">{item.symbol}</td>
                             <td className="right num">{item.rows.toLocaleString('zh-CN')}</td>
-                            <td className="tiny faint">{item.start ?? '—'}</td>
-                            <td className="tiny faint">{item.end ?? '—'}</td>
+                            <td className="tiny faint">{item.start ?? '-'}</td>
+                            <td className="tiny faint">{item.end ?? '-'}</td>
                             <td className="right num tiny">{item.size_kb.toFixed(1)} KB</td>
                           </tr>
                         ))}
@@ -309,13 +309,13 @@ export function DashboardPage() {
                       <dt>主数据源</dt>
                       <dd>{info.data_provider}</dd>
                       <dt>字段加密</dt>
-                      <dd>{String(info.encryption.field_cipher ?? '—')}</dd>
+                      <dd>{String(info.encryption.field_cipher ?? '-')}</dd>
                       <dt>密钥来源</dt>
-                      <dd>{String(info.encryption.key_source ?? '—')}</dd>
+                      <dd>{String(info.encryption.key_source ?? '-')}</dd>
                       <dt>密码哈希</dt>
-                      <dd>{String(info.encryption.password_hash ?? '—')}</dd>
+                      <dd>{String(info.encryption.password_hash ?? '-')}</dd>
                       <dt>审计链</dt>
-                      <dd>{String(info.encryption.audit_chain ?? '—')}</dd>
+                      <dd>{String(info.encryption.audit_chain ?? '-')}</dd>
                     </dl>
                     {info.warnings.length > 0 && (
                       <Banner kind="warn">

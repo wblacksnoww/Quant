@@ -42,7 +42,7 @@ const DAY_REFRESH_MS = 5_000
 const WINDOW_REFRESH_MS = 30_000
 
 function pctText(value: number | null | undefined): string {
-  return value === null || value === undefined ? '—' : fmtSignedPct(value / 100)
+  return value === null || value === undefined ? '-' : fmtSignedPct(value / 100)
 }
 
 // --------------------------------------------------------------------------- //
@@ -245,7 +245,7 @@ export function RankingBoard({
                   return (
                     <tr key={item.symbol} style={{ cursor: 'pointer' }} onClick={() => onSelect(item.symbol)}>
                       <td className="mono strong">{item.symbol.split(':')[1] ?? item.symbol}</td>
-                      <td>{item.name || '—'}</td>
+                      <td>{item.name || '-'}</td>
                       <td className="right num">{fmtPrice(item.price, currency, digits)}</td>
                       <td className={`right num ${classForSign(item.change_pct)}`}>
                         {pctText(item.change_pct)}

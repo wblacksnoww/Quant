@@ -162,7 +162,7 @@ export function PaperSessionResults({ state }: { state: PaperState }) {
                         fill.realized_pnl > 0 ? 'up' : fill.realized_pnl < 0 ? 'down' : '',
                       )}
                     >
-                      {fill.realized_pnl ? fmtMoney(fill.realized_pnl) : '—'}
+                      {fill.realized_pnl ? fmtMoney(fill.realized_pnl) : '-'}
                     </td>
                     <td className="tiny">{reasonLabel(fill.tag)}</td>
                   </tr>

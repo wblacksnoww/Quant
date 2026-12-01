@@ -32,7 +32,7 @@ import { useWatchlist } from '../store/watchlist'
 
 const QUOTES_CACHE_KEY = 'quant.quotes_cache'
 
-/** 上次成功的实时快照：刷新页面时先渲染，避免整表短暂变成 "—"。 */
+/** 上次成功的实时快照：刷新页面时先渲染，避免整表短暂变成 "-"。 */
 function loadQuotesCache(): Record<string, QuoteItem> {
   try {
     const raw = localStorage.getItem(QUOTES_CACHE_KEY)
@@ -154,7 +154,7 @@ export function MarketPage() {
         const result = await marketApi.quote(watchlist)
         setQuotes((prev) => {
           // 合并而不是整体替换：本轮缺失的标的保留上次价格并标记陈旧，
-          // 避免行情源抖动时整张自选表变成 "—"
+          // 避免行情源抖动时整张自选表变成 "-"
           const merged: Record<string, QuoteItem> = { ...prev, ...result.quotes }
           for (const id of watchlist) {
             if (!result.quotes[id] && merged[id]) {
@@ -376,7 +376,7 @@ export function MarketPage() {
                             }}
                           >
                             <span className="mono strong">{item.code ?? displayCode(item.symbol)}</span>
-                            <span>{item.name || '—'}</span>
+                            <span>{item.name || '-'}</span>
                             {item.kind === 'etf' && <Badge tone="success">ETF</Badge>}
                             <span className="tiny faint" style={{ marginLeft: 'auto' }}>
                               {marketLabel(item.market)} · {item.board}
@@ -466,7 +466,7 @@ export function MarketPage() {
                                   {displayCode(id)}
                                 </button>
                               </td>
-                              <td>{label ? <Badge tone={marketTone(market)}>{label}</Badge> : '—'}</td>
+                              <td>{label ? <Badge tone={marketTone(market)}>{label}</Badge> : '-'}</td>
                               <td>
                                 <span
                                   className="row"
@@ -483,38 +483,38 @@ export function MarketPage() {
                                     title="查看详情"
                                     onClick={() => goDetail(id)}
                                   >
-                                    {quote?.name || '—'}
+                                    {quote?.name || '-'}
                                   </button>
                                   {quote?.stale && <Badge tone="warn">陈旧</Badge>}
                                 </span>
                               </td>
                               <td className="right num strong">
-                                {quote ? fmtPrice(quote.price, currency, digits) : '—'}
+                                {quote ? fmtPrice(quote.price, currency, digits) : '-'}
                               </td>
                               <td className={`right ${tone}`}>
-                                {quote?.change_pct != null ? fmtSignedPct(quote.change_pct / 100) : '—'}
+                                {quote?.change_pct != null ? fmtSignedPct(quote.change_pct / 100) : '-'}
                               </td>
                               <td className={`right ${tone}`}>
                                 {quote?.change != null
                                   ? `${quote.change >= 0 ? '+' : ''}${fmtPrice(quote.change, currency, digits)}`
-                                  : '—'}
+                                  : '-'}
                               </td>
                               <td className="right num tiny">
                                 {quote
                                   ? `${fmtPrice(quote.open, currency, digits)} / ${fmtPrice(quote.prev_close, currency, digits)}`
-                                  : '—'}
+                                  : '-'}
                               </td>
                               <td className="right num tiny">
                                 {quote
                                   ? `${fmtPrice(quote.high, currency, digits)} / ${fmtPrice(quote.low, currency, digits)}`
-                                  : '—'}
+                                  : '-'}
                               </td>
                               <td className="right num tiny">
-                                {quote?.volume != null ? fmtCompact(quote.volume) : '—'}
+                                {quote?.volume != null ? fmtCompact(quote.volume) : '-'}
                               </td>
                               <td className="right num tiny">{fmtCompact(quote?.amount)}</td>
                               <td className="tiny faint">
-                                {quote?.ts || '—'}
+                                {quote?.ts || '-'}
                                 {quote?.source ? ` · ${quote.source}` : ''}
                               </td>
                               <td className="right">
@@ -592,10 +592,10 @@ export function MarketPage() {
                   {data && (
                     <div className="row wrap" style={{ gap: 6 }}>
                       <Badge tone={data.market ? marketTone(data.market) : 'accent'}>
-                        {marketLabel(data.market) || '—'}
+                        {marketLabel(data.market) || '-'}
                       </Badge>
                       <Badge tone={data.source === 'synthetic' ? 'warn' : 'accent'}>
-                        数据源 {data.source || '—'}
+                        数据源 {data.source || '-'}
                       </Badge>
                       <Badge tone={data.cached ? 'success' : 'neutral'}>
                         {data.cached ? '已缓存' : '未缓存'}
@@ -679,7 +679,7 @@ export function MarketPage() {
                       description={`红涨绿跌 · 前复权 · ${marketLabel(data.market)} · 货币 ${data.currency ?? ''}`}
                       actions={
                         <span className="tiny faint">
-                          价格 {fmtPrice(stats.last.low, data.currency)} —{' '}
+                          价格 {fmtPrice(stats.last.low, data.currency)} ~{' '}
                           {fmtPrice(stats.last.high, data.currency)}
                         </span>
                       }
@@ -729,11 +729,11 @@ export function MarketPage() {
                           <tr key={item.symbol}>
                             <td className="strong mono">{displayCode(item.symbol)}</td>
                             <td>
-                              <Badge tone={marketTone(item.market)}>{marketLabel(item.market) || '—'}</Badge>
+                              <Badge tone={marketTone(item.market)}>{marketLabel(item.market) || '-'}</Badge>
                             </td>
                             <td className="right num">{item.rows.toLocaleString('zh-CN')}</td>
-                            <td className="tiny faint">{item.start ?? '—'}</td>
-                            <td className="tiny faint">{item.end ?? '—'}</td>
+                            <td className="tiny faint">{item.start ?? '-'}</td>
+                            <td className="tiny faint">{item.end ?? '-'}</td>
                             <td className="right num tiny">{item.size_kb.toFixed(1)} KB</td>
                             <td className="right">
                               <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>

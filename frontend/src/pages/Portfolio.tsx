@@ -1,6 +1,6 @@
 /** 组合：权重优化 + 指数成分股（point-in-time）。
  *
- * 两块内容服务同一个问题 ——"该买哪些、各买多少"。成分股回答"哪些"，
+ * 两块内容服务同一个问题："该买哪些、各买多少"。成分股回答"哪些"，
  * 且用的是**当时**的名单（否则回测会只挑活到今天的幸存者）；
  * 权重优化回答"多少"。
  */
@@ -231,8 +231,8 @@ export function PortfolioPage() {
                   style={{
                     flex: 1,
                     height: 8,
-                    borderRadius: 4,
-                    background: 'var(--border)',
+                    borderRadius: 'var(--radius-pill)',
+                    background: 'var(--glass-hi)',
                     overflow: 'hidden',
                   }}
                 >
@@ -240,7 +240,7 @@ export function PortfolioPage() {
                     style={{
                       width: `${(weight / Math.max(heaviest, 0.0001)) * 100}%`,
                       height: '100%',
-                      background: 'var(--accent)',
+                      background: 'var(--grad)',
                     }}
                   />
                 </div>
@@ -275,8 +275,8 @@ export function PortfolioPage() {
                     <td className="mono">{item.index_code}</td>
                     <td>{item.entries}</td>
                     <td>{item.active}</td>
-                    <td className="tiny">{item.earliest ?? '—'}</td>
-                    <td className="tiny">{item.sources.join(' / ') || '—'}</td>
+                    <td className="tiny">{item.earliest ?? '-'}</td>
+                    <td className="tiny">{item.sources.join(' / ') || '-'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -331,7 +331,7 @@ export function PortfolioPage() {
                     {members.map((item) => (
                       <tr key={item.symbol}>
                         <td className="mono">{item.symbol}</td>
-                        <td className="tiny">{item.start_date ?? '—'}</td>
+                        <td className="tiny">{item.start_date ?? '-'}</td>
                         <td className="tiny">{item.end_date ?? '在册'}</td>
                         <td className="tiny">{item.source}</td>
                       </tr>
@@ -373,7 +373,7 @@ export function PortfolioPage() {
       {busy && <Loading text="正在估计协方差并求解权重…" />}
       {result && (
         <div className="tiny faint">
-          观测样本 {result.diagnostics.observations ?? '—'} 个交易日 · 标的{' '}
+          观测样本 {result.diagnostics.observations ?? '-'} 个交易日 · 标的{' '}
           {result.diagnostics.symbols ?? weights.length} 只
         </div>
       )}

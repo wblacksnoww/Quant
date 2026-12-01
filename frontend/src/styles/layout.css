@@ -1,8 +1,7 @@
 /* ------------------------------------------------------------------------- */
-/* 应用骨架                                                                   */
-/*                                                                            */
-/* 侧边栏与顶栏是"第一眼"的位置，也是最能体现瑞士风格的地方：                    */
-/* 用一条 2px 的竖线标记当前位置，比给菜单项套一个圆角胶囊高级得多。              */
+/* 应用骨架：未来玻璃                                                        */
+/* 侧栏与顶栏是固定毛玻璃，浮在宇宙径向渐变之上；选中态用渐变指示条 + 玻璃高光。  */
+/* 所有过渡只动 transform / opacity。                                          */
 /* ------------------------------------------------------------------------- */
 
 .app {
@@ -19,7 +18,10 @@
   gap: var(--s5);
   padding: var(--s5) var(--s3);
   background: var(--bg-elevated);
-  border-right: 1px solid var(--border-soft);
+  border-right: 1px solid var(--hair);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 12px 0 40px -24px rgba(0, 0, 0, 0.7);
   z-index: 30;
 }
 
@@ -28,29 +30,32 @@
   align-items: center;
   gap: var(--s3);
   padding: 0 var(--s2) var(--s4);
-  border-bottom: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--hair-soft);
 }
 
-/* 品牌标记：方形 + 细边框 + 等宽字。不用渐变色块和发光阴影 */
+/* 品牌标记：紫粉渐变 + 内高光 + 柔光，是全站最亮的品牌锚点 */
 .brand-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius);
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
   display: grid;
   place-items: center;
-  background: var(--text);
-  color: var(--bg);
+  background: var(--grad);
+  color: #fff;
   font-weight: 700;
   font-size: var(--fs-md);
   font-family: var(--mono);
   letter-spacing: -0.04em;
   flex: 0 0 auto;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.14) inset,
+    var(--shadow-glow);
 }
 
 .brand-name {
   font-size: var(--fs-base);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   line-height: 1.2;
 }
 
@@ -66,9 +71,8 @@
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   overflow-y: auto;
-  /* 让滚动条贴着右边缘，不挤压文字 */
   margin: 0 calc(var(--s3) * -1);
   padding: 0 var(--s3);
 }
@@ -80,45 +84,68 @@
   text-transform: uppercase;
   color: var(--text-faint);
   font-weight: 600;
+  font-family: var(--mono);
 }
 
-/* 导航项：靠左对齐的文本 + 左侧 2px 指示条，无胶囊背景 */
+/* 导航项：hover 用玻璃高光层的 opacity，选中用渐变竖条的 scaleY */
 .nav-item {
   position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: var(--s3);
-  padding: 7px var(--s2);
-  border-radius: 0;
+  padding: 8px var(--s2);
+  border-radius: var(--radius-sm);
   border: 0;
   color: var(--text-dim);
   font-size: var(--fs-md);
-  transition:
-    color var(--dur-1) var(--ease),
-    background-color var(--dur-1) var(--ease);
+  transition: transform var(--dur-1) var(--ease);
 }
 
-.nav-item:hover {
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text);
-  text-decoration: none;
-}
-
-/* 选中态：2px 竖线 + 白字。位置由这条线暗示，不需要背景块 */
-.nav-item.active {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.045);
-  font-weight: 500;
-}
-
-.nav-item.active::before {
+.nav-item::before {
   content: '';
   position: absolute;
   left: 0;
   top: 6px;
   bottom: 6px;
-  width: 2px;
-  background: var(--text);
+  width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--grad);
+  transform: scaleY(0);
+  transform-origin: center;
+  transition: transform var(--dur-2) var(--ease-expo);
+  box-shadow: 0 0 12px rgba(236, 72, 153, 0.6);
+}
+
+.nav-item::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--glass-hi);
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease);
+}
+
+.nav-item:hover {
+  color: var(--text);
+  text-decoration: none;
+  transform: translateX(2px);
+}
+
+.nav-item:hover::after {
+  opacity: 1;
+}
+
+.nav-item.active {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--grad-soft);
+}
+
+.nav-item.active::before {
+  transform: scaleY(1);
 }
 
 .nav-item svg {
@@ -130,12 +157,13 @@
 
 .nav-item.active svg {
   opacity: 1;
+  color: var(--accent-2);
 }
 
 .sidebar-foot {
   margin-top: auto;
   padding-top: var(--s4);
-  border-top: 1px solid var(--border-soft);
+  border-top: 1px solid var(--hair-soft);
   display: flex;
   flex-direction: column;
   gap: var(--s2);
@@ -146,21 +174,22 @@
   align-items: center;
   gap: var(--s2);
   padding: var(--s1);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
 }
 
 .avatar {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius);
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
   display: grid;
   place-items: center;
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: 700;
   font-family: var(--mono);
-  background: var(--panel-3);
-  border: 1px solid var(--border-soft);
-  color: var(--text-dim);
+  background: var(--grad-cyan);
+  border: 1px solid var(--hair);
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
 }
 
 .user-meta {
@@ -170,7 +199,7 @@
 
 .user-name {
   font-size: var(--fs-sm);
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -192,7 +221,7 @@
   flex-direction: column;
 }
 
-/* 顶栏：纯色 + 1px 下边框。去掉毛玻璃，它只是噪音 */
+/* 顶栏：吸顶毛玻璃，1px hairline 下边框 */
 .topbar {
   position: sticky;
   top: 0;
@@ -202,20 +231,28 @@
   justify-content: space-between;
   gap: var(--s4);
   padding: var(--s3) var(--s6);
-  background: var(--bg);
-  border-bottom: 1px solid var(--border-soft);
+  background: var(--glass);
+  border-bottom: 1px solid var(--hair);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
 }
 
 .page-title {
   font-size: var(--fs-lg);
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  background: var(--grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  width: fit-content;
 }
 
 .page-sub {
   font-size: var(--fs-sm);
   color: var(--text-faint);
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .topbar-right {
@@ -229,4 +266,98 @@
   max-width: 1680px;
   width: 100%;
   margin: 0 auto;
+}
+
+/* 主题切换按钮：玻璃圆钮，图标硬编码 SVG */
+.theme-toggle {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: var(--glass);
+  border: 1px solid var(--hair);
+  color: var(--text-dim);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: transform var(--dur-1) var(--ease);
+  flex: 0 0 auto;
+}
+
+.theme-toggle:hover {
+  transform: translateY(-2px);
+  color: var(--text);
+}
+
+.theme-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 960px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--hair);
+    overflow-x: auto;
+  }
+  .brand {
+    border-bottom: 0;
+    padding: 0 8px 0 0;
+  }
+  .brand-text {
+    display: none;
+  }
+  .nav {
+    flex-direction: row;
+    gap: 2px;
+    overflow: visible;
+  }
+  .nav > div {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+  }
+  .nav-section {
+    display: none;
+  }
+  .nav-item {
+    padding: 7px 10px;
+    white-space: nowrap;
+  }
+  .nav-item span {
+    display: none;
+  }
+  .nav-item::before {
+    display: none;
+  }
+  .sidebar-foot {
+    margin: 0 0 0 auto;
+    padding: 0;
+    border: 0;
+  }
+  .user-meta {
+    display: none;
+  }
+  .app {
+    flex-direction: column;
+  }
+  .main {
+    margin-left: 0;
+  }
+  .topbar {
+    padding: 12px 16px;
+  }
+  .content {
+    padding: 16px 14px 40px;
+  }
 }

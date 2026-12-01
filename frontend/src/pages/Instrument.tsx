@@ -469,13 +469,13 @@ export function InstrumentPage() {
       <div className="grid grid-4">
         <Stat
           label="现价"
-          value={info && info.price > 0 ? fmtPrice(info.price, currency, digits) : '—'}
+          value={info && info.price > 0 ? fmtPrice(info.price, currency, digits) : '-'}
           sub={info?.source || ''}
           tone={moveTone(changePct)}
         />
         <Stat
           label="涨跌幅"
-          value={changePct !== null ? fmtSignedPct(changePct / 100) : '—'}
+          value={changePct !== null ? fmtSignedPct(changePct / 100) : '-'}
           sub={
             info?.change !== null && info?.change !== undefined
               ? `${info.change >= 0 ? '+' : ''}${fmtNumber(info.change, digits)}`
@@ -485,7 +485,7 @@ export function InstrumentPage() {
         />
         <Stat
           label="昨收 / 今开"
-          value={info?.prev_close != null ? fmtPrice(info.prev_close, currency, digits) : '—'}
+          value={info?.prev_close != null ? fmtPrice(info.prev_close, currency, digits) : '-'}
           sub={
             info?.limit_up
               ? `涨停 ${fmtNumber(info.limit_up, digits)} / 跌停 ${fmtNumber(info.limit_down ?? 0, digits)}`
@@ -579,25 +579,25 @@ export function InstrumentPage() {
               {marketLabel(info?.market)} {info ? <span className="faint tiny">{info.currency}</span> : null}
             </dd>
             <dt>板块</dt>
-            <dd>{info?.board || '—'}</dd>
+            <dd>{info?.board || '-'}</dd>
             <dt>涨跌停</dt>
             <dd>{limitText}</dd>
             <dt>涨跌停价</dt>
             <dd className="mono">
               {info?.limit_up != null && info?.limit_down != null
                 ? `${fmtNumber(info.limit_up, digits)} / ${fmtNumber(info.limit_down, digits)}`
-                : '—'}
+                : '-'}
             </dd>
             <dt>最小单位</dt>
             <dd>{lotText}</dd>
             <dt>当日回转</dt>
             <dd>{settleText}</dd>
             <dt>交收周期</dt>
-            <dd>{info?.settlement_label || '—'}</dd>
+            <dd>{info?.settlement_label || '-'}</dd>
             <dt>做空</dt>
             <dd>
               <Badge tone={info?.can_short ? (info.short_restricted ? 'warn' : 'success') : 'neutral'}>
-                {info?.short_label || '—'}
+                {info?.short_label || '-'}
               </Badge>
               {info?.short_note ? <span className="faint tiny"> {info.short_note}</span> : null}
             </dd>
@@ -670,7 +670,7 @@ export function InstrumentPage() {
                   value={customId ?? ''}
                   onChange={(event) => setCustomId(event.target.value ? Number(event.target.value) : null)}
                 >
-                  <option value="">— 请选择 —</option>
+                  <option value="">请选择</option>
                   {customs.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
@@ -794,7 +794,7 @@ export function InstrumentPage() {
                         setCredentialId(event.target.value ? Number(event.target.value) : null)
                       }
                     >
-                      <option value="">— 请选择 —</option>
+                      <option value="">请选择</option>
                       {brokerCredentials.map((item) => (
                         <option key={item.id} value={item.id}>
                           {item.name}

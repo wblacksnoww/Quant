@@ -121,7 +121,10 @@ export function Login() {
     <div className="login-page">
       <form className="login-card" onSubmit={mode === 'login' ? submitLogin : submitRegister}>
         <div className="login-brand">
-          <div className="brand-mark" style={{ width: 40, height: 40, borderRadius: 3, fontSize: 17 }}>
+          <div
+            className="brand-mark"
+            style={{ width: 40, height: 40, borderRadius: 'var(--radius-sm)', fontSize: 17 }}
+          >
             Q
           </div>
           <div>
@@ -184,7 +187,7 @@ export function Login() {
                       onClick={() => void refreshCaptcha()}
                       style={{
                         height: 52,
-                        borderRadius: 8,
+                        borderRadius: 'var(--radius-sm)',
                         cursor: 'pointer',
                         border: '1px solid var(--border)',
                       }}

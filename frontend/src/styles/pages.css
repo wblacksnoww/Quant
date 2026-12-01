@@ -1,6 +1,10 @@
+/* ------------------------------------------------------------------------- */
+/* 页面专属样式：未来玻璃                                                    */
+/* ------------------------------------------------------------------------- */
+
 /* 登录页 ------------------------------------------------------------------ */
 
-/* 瑞士风格的门面：不加模糊色球、不加玻璃拟态，用一层极淡的网格声明"这是网格系统" */
+/* 门面：中央一道紫粉光晕 + 毛玻璃登录卡，背景网格由 body::after 提供 */
 .login-page {
   min-height: 100vh;
   display: grid;
@@ -8,19 +12,28 @@
   padding: var(--s6);
   position: relative;
   overflow: hidden;
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.028) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
-  background-size: 64px 64px;
-  background-position: center;
+}
+
+.login-page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(46% 42% at 50% 34%, rgba(124, 58, 237, 0.3), transparent 65%),
+    radial-gradient(34% 34% at 72% 74%, rgba(236, 72, 153, 0.2), transparent 65%);
+  filter: blur(30px);
 }
 
 .login-card {
   width: min(420px, 100%);
   padding: var(--s7) var(--s6) var(--s5);
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--panel);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--hair);
+  background: var(--glass);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: var(--shadow-pop);
   position: relative;
   z-index: 1;
 }
@@ -31,25 +44,30 @@
   gap: var(--s3);
   margin-bottom: var(--s5);
   padding-bottom: var(--s5);
-  border-bottom: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--hair-soft);
 }
 
 .login-title {
   font-size: var(--fs-xl);
-  font-weight: 500;
+  font-weight: 700;
   letter-spacing: -0.03em;
+  background: var(--grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
 }
 
 .login-sub {
   font-size: var(--fs-sm);
   color: var(--text-faint);
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .login-foot {
   margin-top: var(--s5);
   padding-top: var(--s4);
-  border-top: 1px solid var(--border-soft);
+  border-top: 1px solid var(--hair-soft);
   font-size: var(--fs-xs);
   color: var(--text-faint);
   display: flex;
@@ -57,7 +75,7 @@
   gap: var(--s3);
 }
 
-/* 详情键值 */
+/* 详情键值 --------------------------------------------------------------- */
 
 .kv {
   display: grid;
@@ -78,9 +96,9 @@
 
 .code-block {
   padding: var(--s3) var(--s4);
-  border-radius: var(--radius);
-  border: 1px solid var(--border-soft);
-  background: var(--bg);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hair-soft);
+  background: var(--glass-2);
   font-family: var(--mono);
   font-size: var(--fs-xs);
   line-height: 1.6;
@@ -93,7 +111,7 @@
 
 .divider {
   height: 1px;
-  background: var(--border-soft);
+  background: var(--hair-soft);
   margin: 14px 0;
 }
 
@@ -103,20 +121,7 @@
   gap: 6px;
 }
 
-/* 自适应 */
-
-@media (max-width: 1180px) {
-  .grid-4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .grid-sidebar {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* ------------------------------------------------------------------------- */
-/* 搜索建议下拉（行情页自选搜索）                                             */
-/* ------------------------------------------------------------------------- */
+/* 搜索建议下拉（不透底，避免盖住下层文字） -------------------------------- */
 
 .suggest-anchor {
   position: relative;
@@ -129,9 +134,9 @@
   left: 0;
   right: 0;
   padding: var(--s1);
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--surface-solid);
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-sm);
   box-shadow: var(--shadow-pop);
   max-height: 300px;
   overflow: auto;
@@ -144,100 +149,32 @@
   width: 100%;
   padding: 6px var(--s2);
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition: transform var(--dur-1) var(--ease);
 }
 
 .suggest-item:hover {
-  background: var(--panel-3);
+  background: var(--glass-hi);
+  transform: translateX(2px);
 }
 
-/* ------------------------------------------------------------------------- */
-/* 响应式                                                                     */
-/* ------------------------------------------------------------------------- */
+/* 自适应 ----------------------------------------------------------------- */
 
-@media (max-width: 960px) {
-  .sidebar {
-    position: sticky;
-    top: 0;
-    width: 100%;
-    height: auto;
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 12px;
-    border-right: 0;
-    border-bottom: 1px solid var(--border-soft);
-    overflow-x: auto;
+@media (max-width: 1180px) {
+  .grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .brand {
-    border-bottom: 0;
-    padding: 0 8px 0 0;
-  }
-  .brand-text {
-    display: none;
-  }
-  .nav {
-    flex-direction: row;
-    gap: 2px;
-    overflow: visible;
-  }
-  /* NAV 分组是普通 div，窄屏下必须显式横排，否则组内条目会竖向堆叠 */
-  .nav > div {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 2px;
-  }
-  .nav-section {
-    display: none;
-  }
-  .nav-item {
-    padding: 7px 10px;
-    white-space: nowrap;
-  }
-  .nav-item span {
-    display: none;
-  }
-  .sidebar-foot {
-    margin: 0 0 0 auto;
-    padding: 0;
-    border: 0;
-  }
-  .user-meta {
-    display: none;
-  }
-  .app {
-    flex-direction: column;
-  }
-  .main {
-    margin-left: 0;
-  }
-  .topbar {
-    padding: 12px 16px;
-  }
-  .content {
-    padding: 16px 14px 40px;
-  }
-  .grid-2,
-  .grid-3,
-  .grid-4,
-  .form-grid,
-  .form-grid-3 {
+  .grid-sidebar {
     grid-template-columns: minmax(0, 1fr);
   }
-  .login-card {
-    padding: 26px 22px;
-  }
 }
 
-/* ------------------------------------------------------------------------- */
-/* 蓝图编辑器（React Flow）                                                    */
-/* ------------------------------------------------------------------------- */
+/* 蓝图编辑器（React Flow） ------------------------------------------------ */
 
 .bp-page {
   height: calc(100vh - 96px);
@@ -248,9 +185,10 @@
 }
 
 .bp-header {
-  background: var(--panel);
-  border: 1px solid var(--border);
+  background: var(--glass);
+  border: 1px solid var(--hair);
   border-radius: var(--radius);
+  box-shadow: var(--shadow);
   padding: var(--s2) var(--s3);
   display: flex;
   align-items: center;
@@ -279,9 +217,9 @@
 
 .bp-meta input {
   width: 64px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--glass-2);
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-sm);
   color: var(--text);
   padding: 4px var(--s2);
   font-size: 12px;
@@ -296,15 +234,15 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 208px 1fr;
-  border: 1px solid var(--border);
+  border: 1px solid var(--hair);
   border-radius: var(--radius);
   overflow: hidden;
-  background: var(--bg-elevated);
+  background: var(--glass-2);
 }
 
 .bp-palette {
-  background: var(--panel);
-  border-right: 1px solid var(--border);
+  background: var(--glass);
+  border-right: 1px solid var(--hair);
   padding: 12px 10px 16px;
   overflow-y: auto;
 }
@@ -328,17 +266,19 @@
   align-items: center;
   gap: 6px;
   padding: 4px var(--s2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   font-size: 12.5px;
   color: var(--text);
   cursor: grab;
   user-select: none;
   border: 1px solid transparent;
+  transition: transform var(--dur-1) var(--ease);
 }
 
 .bp-palette-item:hover {
-  background: var(--panel-2);
-  border-color: var(--border);
+  background: var(--glass-hi);
+  border-color: var(--hair);
+  transform: translateX(2px);
 }
 
 .bp-palette-legend {
@@ -375,23 +315,26 @@
 }
 
 .bp-node {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--surface-solid);
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-sm);
   min-width: 128px;
   font-size: var(--fs-sm);
   color: var(--text);
+  box-shadow: var(--shadow);
 }
 
 .bp-node-selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+  box-shadow:
+    0 0 0 2px var(--accent-soft),
+    var(--shadow-glow);
 }
 
 .bp-node-head {
   padding: 4px var(--s2);
-  border-radius: var(--radius) var(--radius) 0 0;
-  color: #08101d;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  color: #0a0b1a;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -418,9 +361,9 @@
 
 .bp-node-input {
   width: 58px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--glass-2);
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-sm);
   color: var(--text);
   padding: 3px 6px;
   font-size: 11.5px;
@@ -439,12 +382,13 @@
 }
 
 .bp-out {
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--surface-solid);
+  border: 1px solid var(--hair);
+  border-radius: var(--radius-sm);
   padding: var(--s2) var(--s3);
   min-width: 120px;
   text-align: center;
+  box-shadow: var(--shadow);
 }
 
 .bp-out-entry {
@@ -486,13 +430,14 @@
   opacity: 0.45;
 }
 
-/* 可点击的代码/名称（跳转标的详情页） */
+/* 可点击的代码/名称 ------------------------------------------------------- */
+
 .link-btn {
   background: none;
   border: 0;
   padding: 0;
   font: inherit;
-  color: var(--accent);
+  color: var(--accent-2);
   cursor: pointer;
   text-decoration: underline dotted;
   text-underline-offset: 3px;
@@ -500,10 +445,11 @@
 
 .link-btn:hover {
   text-decoration: underline;
-  color: var(--accent-2);
+  color: var(--pink);
 }
 
-/* 指数卡片（行情页顶部） */
+/* 指数卡片（行情页顶部） -------------------------------------------------- */
+
 .index-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
@@ -512,13 +458,16 @@
 
 .index-card {
   padding: var(--s2) var(--s3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--hair);
   border-radius: var(--radius-sm);
-  background: var(--panel-2);
+  background: var(--glass);
+  box-shadow: var(--shadow);
+  transition: transform var(--dur-1) var(--ease);
 }
 
 .index-card:hover {
   border-color: var(--accent);
+  transform: translateY(-2px);
 }
 
 .index-edit-row {
@@ -526,10 +475,11 @@
   align-items: center;
   gap: 8px;
   padding: 6px 0;
-  border-bottom: 1px solid var(--border-soft);
+  border-bottom: 1px solid var(--hair-soft);
 }
 
-/* 可拖拽卡片布局（行情页 / 仪表盘） */
+/* 可拖拽卡片布局 ---------------------------------------------------------- */
+
 .board {
   display: flex;
   flex-direction: column;
@@ -576,9 +526,9 @@
   gap: 8px;
   padding: 3px var(--s2);
   margin-bottom: var(--s1);
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-  background: var(--panel-2);
+  border: 1px dashed var(--hair);
+  border-radius: var(--radius-sm);
+  background: var(--glass-2);
 }
 
 .board-drag {
@@ -590,6 +540,21 @@
 
 .board-drag:active {
   cursor: grabbing;
+}
+
+/* 响应式 ----------------------------------------------------------------- */
+
+@media (max-width: 960px) {
+  .grid-2,
+  .grid-3,
+  .grid-4,
+  .form-grid,
+  .form-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .login-card {
+    padding: 26px 22px;
+  }
 }
 
 @media (max-width: 1100px) {

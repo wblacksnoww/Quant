@@ -1,7 +1,7 @@
 /** 参数寻优：网格/随机搜索 + walk-forward 滚动验证。
  *
  * 这个页面存在的理由：单次回测的最优参数几乎必然是过拟合的。真正能判断
- * 一组参数能不能上实盘，要看它在**没参与选择**的样本外区间表现如何 ——
+ * 一组参数能不能上实盘，要看它在**没参与选择**的样本外区间表现如何：
  * 也就是 walk-forward。所以默认就开 walk-forward，并把 WFE 放在最显眼的位置。
  */
 
@@ -42,12 +42,12 @@ function statusTone(status: string): 'success' | 'danger' | 'warn' | 'neutral' {
 
 function pct(value: unknown): string {
   const num = Number(value)
-  return Number.isFinite(num) ? fmtSignedPct(num) : '—'
+  return Number.isFinite(num) ? fmtSignedPct(num) : '-'
 }
 
 function num(value: unknown, digits = 2): string {
   const parsed = Number(value)
-  return Number.isFinite(parsed) ? fmtNumber(parsed, digits) : '—'
+  return Number.isFinite(parsed) ? fmtNumber(parsed, digits) : '-'
 }
 
 export function OptimizePage() {
@@ -167,7 +167,7 @@ export function OptimizePage() {
         hint?: string
       }
     | undefined
-  // 全区间搜索没有样本外数据：结论区不能拿 WFE/稳定性充数，否则会显示一排「—」和「否」
+  // 全区间搜索没有样本外数据：结论区不能拿 WFE/稳定性充数，否则会显示一排「-」和「否」
   const isSearchOnly = (job?.mode ?? 'search') === 'search'
   const bestMetrics = (job?.best?.metrics ?? {}) as Record<string, number | null | undefined>
   const objectiveLabel = typeof summary.objective_label === 'string' ? summary.objective_label : '目标值'
@@ -425,7 +425,7 @@ export function OptimizePage() {
                 <Stat label="样本内收益" value={pct(summary.is_return)} sub="同期训练段" />
                 <Stat
                   label="WFE"
-                  value={wfe === null || wfe === undefined ? '—' : num(wfe, 2)}
+                  value={wfe === null || wfe === undefined ? '-' : num(wfe, 2)}
                   sub="样本外年化 / 样本内年化"
                   tone={typeof wfe === 'number' && wfe >= 0.5 ? 'up' : 'down'}
                 />

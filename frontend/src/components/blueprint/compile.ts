@@ -223,7 +223,7 @@ function clamp(v: number, lo: number, hi: number, fallback: number): number {
 /** spec → 画布（编辑已有蓝图 / 套用模板）。 */
 /** 起点输出 kind 决定连线颜色：常数=灰、数值=青、布尔=橙。 */
 function sourceEdgeColor(btype: string | undefined): string {
-  if (btype === 'const') return '#94a3b8'
+  if (btype === 'const') return 'var(--bp-const)'
   return EDGE_COLORS[BP_DEFS[btype ?? '']?.emit ?? 'value']
 }
 

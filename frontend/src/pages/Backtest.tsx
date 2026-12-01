@@ -692,7 +692,7 @@ export function BacktestPage() {
                       onClick={() => selectRun(run.run_id)}
                       style={{
                         cursor: 'pointer',
-                        background: run.run_id === selectedId ? 'rgba(91, 140, 255, 0.08)' : undefined,
+                        background: run.run_id === selectedId ? 'var(--accent-soft)' : undefined,
                       }}
                     >
                       <td>
@@ -703,7 +703,7 @@ export function BacktestPage() {
                         <div className="tiny faint">{fmtDateTime(run.created_at)}</div>
                       </td>
                       <td className={`right num ${moveTone(Number(run.metrics?.total_return ?? 0)) ?? ''}`}>
-                        {run.status === 'finished' ? fmtSignedPct(run.metrics?.total_return) : '—'}
+                        {run.status === 'finished' ? fmtSignedPct(run.metrics?.total_return) : '-'}
                         {isActive(run.status) && (
                           <div style={{ marginTop: 4 }}>
                             <Progress value={run.progress} />

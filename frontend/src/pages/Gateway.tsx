@@ -221,7 +221,7 @@ export function GatewayPage() {
                   value={customId ?? ''}
                   onChange={(event) => pickCustom(Number(event.target.value))}
                 >
-                  <option value="">— 请选择拼装策略 —</option>
+                  <option value="">请选择拼装策略</option>
                   {customStrategies.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
@@ -283,7 +283,7 @@ export function GatewayPage() {
                         setCredentialId(event.target.value ? Number(event.target.value) : null)
                       }
                     >
-                      <option value="">— 请选择 —</option>
+                      <option value="">请选择</option>
                       {credentials
                         .filter((item) => item.kind === 'broker')
                         .map((item) => (

@@ -50,12 +50,7 @@ export function RunMetrics({ detail }: { detail: RunDetail }) {
             : `波动率 ${fmtPct(metrics.volatility)}`
         }
       />
-      <Stat
-        label="最大回撤"
-        value={fmtPct(metrics.max_drawdown)}
-        sub={drawdownSub}
-        tone="down"
-      />
+      <Stat label="最大回撤" value={fmtPct(metrics.max_drawdown)} sub={drawdownSub} tone="down" />
       <Stat
         label="最终权益"
         value={fmtMoney(metrics.final_equity)}
@@ -143,7 +138,7 @@ export function RunDetailBody({ detail }: { detail: RunDetail }) {
                 <tr>
                   <td>回测区间</td>
                   <td className="right num tiny">
-                    {metrics.start ?? '—'} → {metrics.end ?? '—'}
+                    {metrics.start ?? '-'} → {metrics.end ?? '-'}
                   </td>
                 </tr>
               </tbody>
@@ -208,7 +203,7 @@ export function RunDetailBody({ detail }: { detail: RunDetail }) {
                           trade.realized_pnl > 0 ? 'up' : trade.realized_pnl < 0 ? 'down' : '',
                         )}
                       >
-                        {trade.realized_pnl ? fmtMoney(trade.realized_pnl) : '—'}
+                        {trade.realized_pnl ? fmtMoney(trade.realized_pnl) : '-'}
                       </td>
                       <td className="tiny">{reasonLabel(trade.tag)}</td>
                     </tr>
@@ -251,13 +246,13 @@ export function RunDetailBody({ detail }: { detail: RunDetail }) {
                           ? fmtMoney(order.avg_fill_price)
                           : order.limit_price
                             ? fmtMoney(order.limit_price)
-                            : '—'}
+                            : '-'}
                       </td>
                       <td>
                         <StatusBadge status={order.status} />
                       </td>
                       <td className="tiny faint truncate" style={{ maxWidth: 220 }} title={order.reason}>
-                        {order.reason || '—'}
+                        {order.reason || '-'}
                       </td>
                     </tr>
                   ))}

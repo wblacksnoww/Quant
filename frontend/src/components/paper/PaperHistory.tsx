@@ -65,7 +65,7 @@ export function PaperHistory({
                       <StatusBadge status={run.status} />
                     </td>
                     <td className={cx('right num', moveTone(run.metrics?.total_return))}>
-                      {run.metrics?.total_return !== undefined ? fmtSignedPct(run.metrics.total_return) : '—'}
+                      {run.metrics?.total_return !== undefined ? fmtSignedPct(run.metrics.total_return) : '-'}
                     </td>
                     <td className="right num tiny">{durationText(run.elapsed_seconds)}</td>
                     <td className="tiny faint">{fmtDateTime(run.finished_at ?? run.created_at)}</td>

@@ -5,13 +5,14 @@ import type { ECharts, EChartsOption } from 'echarts'
 import { useEffect, useMemo, useRef } from 'react'
 import type { Bar, EquityPoint } from '../api/types'
 import { fmtCompact, fmtMoney, fmtPct } from '../utils/format'
+import { useTheme, type Theme } from '../store/theme'
 
 /**
  * 图表配色一律从设计令牌读取，不写死色值。
  *
- * ECharts 画在 canvas 上，CSS 变量对它是不可见的 —— 写死的结果就是换肤后
- * 全站变黑白、图里还留着旧的蓝紫，成为最扎眼的不一致。这里在模块加载时
- * 读一次当前主题（样式表先于脚本执行），拿不到才回落到硬编码值。
+ * ECharts 画在 canvas 上，CSS 变量对它是不可见的：写死的结果就是换肤后
+ * 全站变黑白、图里还留着旧的蓝紫，成为最扎眼的不一致。这里在每次构建
+ * option 时读一次当前主题，拿不到才回落到硬编码值。
  */
 function token(name: string, fallback: string): string {
   if (typeof document === 'undefined') return fallback
@@ -19,16 +20,36 @@ function token(name: string, fallback: string): string {
   return value || fallback
 }
 
-const AXIS = token('--text-faint', '#6c6c67')
-const GRID_LINE = token('--border', 'rgba(255, 255, 255, 0.13)')
-const UP = token('--up', '#ff5a5f')
-const DOWN = token('--down', '#29c47b')
-const ACCENT = token('--accent', '#6b7cf5')
-const ACCENT_SOFT = token('--text', '#f3f3f0')
-const MUTED_LINE = token('--text-faint', '#6c6c67')
-const TEXT = token('--text', '#f3f3f0')
-const SURFACE = token('--panel-3', '#1d1d20')
-const BORDER_STRONG = token('--border-strong', 'rgba(255, 255, 255, 0.22)')
+/**
+ * 主题切换后 CSS 变量会变，这里不能像以前那样在模块加载时缓存一次。
+ * 每次构建 option 时重新读，配合 useTheme 订阅保证图表跟随亮暗主题。
+ */
+function palette(theme: Theme) {
+  const dark = theme === 'dark'
+  return {
+    axis: token('--text-faint', dark ? 'rgba(248, 250, 252, 0.46)' : 'rgba(10, 11, 26, 0.46)'),
+    grid: token('--hair', 'rgba(255, 255, 255, 0.09)'),
+    up: token('--up', '#ff5a5f'),
+    down: token('--down', '#29c47b'),
+    accent: token('--accent', '#a855f7'),
+    accentSoft: token('--text', '#f8fafc'),
+    text: token('--text', '#f8fafc'),
+    surface: token('--surface-solid', '#11122a'),
+    tooltipBg: token('--surface-solid', '#11122a'),
+    borderStrong: token('--border-strong', 'rgba(255, 255, 255, 0.3)'),
+    pink: token('--pink', '#ec4899'),
+    cyan: token('--cyan', '#06b6d4'),
+    violet30: token('--chart-violet-30', 'rgba(124, 58, 237, 0.30)'),
+    violet0: token('--chart-violet-0', 'rgba(124, 58, 237, 0)'),
+    pink04: token('--chart-pink-04', 'rgba(236, 72, 153, 0.04)'),
+    pink26: token('--chart-pink-26', 'rgba(236, 72, 153, 0.26)'),
+    upVol: token('--chart-up-vol', 'rgba(255, 93, 108, 0.55)'),
+    downVol: token('--chart-down-vol', 'rgba(46, 204, 143, 0.55)'),
+    sliderTrack: token('--chart-slider-track', 'rgba(127, 127, 160, 0.07)'),
+    sliderFill: token('--chart-slider-fill', 'rgba(124, 58, 237, 0.16)'),
+    cyan14: token('--chart-cyan-14', 'rgba(6, 182, 212, 0.14)'),
+  }
+}
 
 interface ChartProps {
   option: EChartsOption
@@ -104,7 +125,9 @@ export function EquityChart({
   height?: number
   showDrawdown?: boolean
 }) {
+  const theme = useTheme((state) => state.theme)
   const option = useMemo<EChartsOption>(() => {
+    const P = palette(theme)
     const dates = points.map((point) => point.dt.slice(0, 10))
     const equity = points.map((point) => point.total_equity)
     let peak = -Infinity
@@ -118,10 +141,10 @@ export function EquityChart({
       animation: false,
       tooltip: {
         trigger: 'axis',
-        backgroundColor: 'rgba(13, 18, 27, 0.95)',
-        borderColor: GRID_LINE,
-        textStyle: { color: TEXT, fontSize: 12 },
-        axisPointer: { type: 'cross', label: { backgroundColor: SURFACE } },
+        backgroundColor: P.tooltipBg,
+        borderColor: P.grid,
+        textStyle: { color: P.text, fontSize: 12 },
+        axisPointer: { type: 'cross', label: { backgroundColor: P.surface } },
         valueFormatter: (value) => fmtMoney(Number(value)),
       },
       axisPointer: { link: [{ xAxisIndex: 'all' }] },
@@ -137,8 +160,8 @@ export function EquityChart({
               type: 'category',
               data: dates,
               boundaryGap: false,
-              axisLine: { lineStyle: { color: GRID_LINE } },
-              axisLabel: { color: AXIS, fontSize: 10 },
+              axisLine: { lineStyle: { color: P.grid } },
+              axisLabel: { color: P.axis, fontSize: 10 },
               axisTick: { show: false },
             },
             {
@@ -146,8 +169,8 @@ export function EquityChart({
               gridIndex: 1,
               data: dates,
               boundaryGap: false,
-              axisLine: { lineStyle: { color: GRID_LINE } },
-              axisLabel: { color: AXIS, fontSize: 10 },
+              axisLine: { lineStyle: { color: P.grid } },
+              axisLabel: { color: P.axis, fontSize: 10 },
               axisTick: { show: false },
             },
           ]
@@ -156,8 +179,8 @@ export function EquityChart({
               type: 'category',
               data: dates,
               boundaryGap: false,
-              axisLine: { lineStyle: { color: GRID_LINE } },
-              axisLabel: { color: AXIS, fontSize: 10 },
+              axisLine: { lineStyle: { color: P.grid } },
+              axisLabel: { color: P.axis, fontSize: 10 },
               axisTick: { show: false },
             },
           ],
@@ -167,22 +190,22 @@ export function EquityChart({
               type: 'value',
               scale: true,
               axisLabel: {
-                color: AXIS,
+                color: P.axis,
                 fontSize: 10,
                 formatter: (value: number) => fmtCompact(value),
               },
-              splitLine: { lineStyle: { color: GRID_LINE } },
+              splitLine: { lineStyle: { color: P.grid } },
             },
             {
               type: 'value',
               gridIndex: 1,
               max: 0,
               axisLabel: {
-                color: AXIS,
+                color: P.axis,
                 fontSize: 10,
                 formatter: (value: number) => `${(value * 100).toFixed(0)}%`,
               },
-              splitLine: { lineStyle: { color: GRID_LINE } },
+              splitLine: { lineStyle: { color: P.grid } },
             },
           ]
         : [
@@ -190,11 +213,11 @@ export function EquityChart({
               type: 'value',
               scale: true,
               axisLabel: {
-                color: AXIS,
+                color: P.axis,
                 fontSize: 10,
                 formatter: (value: number) => fmtCompact(value),
               },
-              splitLine: { lineStyle: { color: GRID_LINE } },
+              splitLine: { lineStyle: { color: P.grid } },
             },
           ],
       dataZoom: [{ type: 'inside', xAxisIndex: showDrawdown ? [0, 1] : [0] }],
@@ -205,11 +228,11 @@ export function EquityChart({
           data: equity,
           showSymbol: false,
           smooth: false,
-          lineStyle: { width: 1.6, color: ACCENT },
+          lineStyle: { width: 1.6, color: P.accent },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: 'rgba(91, 140, 255, 0.28)' },
-              { offset: 1, color: 'rgba(91, 140, 255, 0.0)' },
+              { offset: 0, color: P.violet30 },
+              { offset: 1, color: P.violet0 },
             ]),
           },
         },
@@ -222,11 +245,11 @@ export function EquityChart({
                 yAxisIndex: 1,
                 data: drawdown,
                 showSymbol: false,
-                lineStyle: { width: 1, color: ACCENT },
+                lineStyle: { width: 1, color: P.pink },
                 areaStyle: {
                   color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                    { offset: 0, color: 'rgba(255, 154, 107, 0.05)' },
-                    { offset: 1, color: 'rgba(255, 154, 107, 0.28)' },
+                    { offset: 0, color: P.pink04 },
+                    { offset: 1, color: P.pink26 },
                   ]),
                 },
               },
@@ -234,7 +257,7 @@ export function EquityChart({
           : []),
       ],
     }
-  }, [points, showDrawdown])
+  }, [points, showDrawdown, theme])
 
   if (points.length === 0) {
     return <div className="empty">暂无权益数据</div>
@@ -279,7 +302,9 @@ export function KLineChart({
     zoomRef.current = null // 切换范围时重置缩放
   }
 
+  const theme = useTheme((state) => state.theme)
   const option = useMemo<EChartsOption>(() => {
+    const P = palette(theme)
     const defaultCount = defaultVisible ?? 120
     const fallbackStart = Math.max(0, 100 - (defaultCount * 100) / Math.max(bars.length, 1))
     const zoomStart = zoomRef.current?.start ?? fallbackStart
@@ -291,7 +316,7 @@ export function KLineChart({
     const closes = bars.map((bar) => bar.close)
     const volumes = bars.map((bar, index) => ({
       value: bar.volume,
-      itemStyle: { color: bar.close >= bar.open ? 'rgba(255, 93, 108, 0.55)' : 'rgba(46, 204, 143, 0.55)' },
+      itemStyle: { color: bar.close >= bar.open ? P.upVol : P.downVol },
       name: dates[index],
     }))
 
@@ -300,16 +325,16 @@ export function KLineChart({
       animation: false,
       tooltip: {
         trigger: 'axis',
-        backgroundColor: 'rgba(13, 18, 27, 0.95)',
-        borderColor: GRID_LINE,
-        textStyle: { color: TEXT, fontSize: 12 },
-        axisPointer: { type: 'cross', label: { backgroundColor: SURFACE } },
+        backgroundColor: P.tooltipBg,
+        borderColor: P.grid,
+        textStyle: { color: P.text, fontSize: 12 },
+        axisPointer: { type: 'cross', label: { backgroundColor: P.surface } },
       },
       axisPointer: { link: [{ xAxisIndex: 'all' }] },
       legend: {
         top: 0,
         left: 0,
-        textStyle: { color: AXIS, fontSize: 11 },
+        textStyle: { color: P.axis, fontSize: 11 },
         itemWidth: 14,
         itemHeight: 2,
         data: ['MA5', 'MA20', 'MA60'],
@@ -323,15 +348,15 @@ export function KLineChart({
           type: 'category',
           data: dates,
           boundaryGap: true,
-          axisLine: { lineStyle: { color: GRID_LINE } },
-          axisLabel: { color: AXIS, fontSize: 10 },
+          axisLine: { lineStyle: { color: P.grid } },
+          axisLabel: { color: P.axis, fontSize: 10 },
           axisTick: { show: false },
         },
         {
           type: 'category',
           gridIndex: 1,
           data: dates,
-          axisLine: { lineStyle: { color: GRID_LINE } },
+          axisLine: { lineStyle: { color: P.grid } },
           axisLabel: { show: false },
           axisTick: { show: false },
         },
@@ -340,19 +365,19 @@ export function KLineChart({
         {
           scale: true,
           position: 'right',
-          axisLabel: { color: AXIS, fontSize: 10 },
-          splitLine: { lineStyle: { color: GRID_LINE } },
+          axisLabel: { color: P.axis, fontSize: 10 },
+          splitLine: { lineStyle: { color: P.grid } },
         },
         {
           gridIndex: 1,
           scale: true,
           position: 'right',
           axisLabel: {
-            color: AXIS,
+            color: P.axis,
             fontSize: 10,
             formatter: (value: number) => fmtCompact(value),
           },
-          splitLine: { lineStyle: { color: GRID_LINE } },
+          splitLine: { lineStyle: { color: P.grid } },
         },
       ],
       dataZoom: [
@@ -365,10 +390,10 @@ export function KLineChart({
           bottom: 0,
           height: 16,
           borderColor: 'transparent',
-          backgroundColor: 'rgba(255,255,255,0.03)',
-          fillerColor: 'rgba(91, 140, 255, 0.14)',
-          handleStyle: { color: BORDER_STRONG },
-          textStyle: { color: AXIS, fontSize: 10 },
+          backgroundColor: P.sliderTrack,
+          fillerColor: P.sliderFill,
+          handleStyle: { color: P.borderStrong },
+          textStyle: { color: P.axis, fontSize: 10 },
         },
       ],
       series: [
@@ -377,10 +402,10 @@ export function KLineChart({
           type: 'candlestick',
           data: candle,
           itemStyle: {
-            color: UP,
-            color0: DOWN,
-            borderColor: UP,
-            borderColor0: DOWN,
+            color: P.up,
+            color0: P.down,
+            borderColor: P.up,
+            borderColor0: P.down,
           },
         },
         {
@@ -389,7 +414,7 @@ export function KLineChart({
           data: movingAverage(closes, 5),
           showSymbol: false,
           smooth: true,
-          lineStyle: { width: 1, color: ACCENT_SOFT },
+          lineStyle: { width: 1, color: P.accentSoft },
         },
         {
           name: 'MA20',
@@ -397,7 +422,7 @@ export function KLineChart({
           data: movingAverage(closes, 20),
           showSymbol: false,
           smooth: true,
-          lineStyle: { width: 1, color: ACCENT },
+          lineStyle: { width: 1, color: P.accent },
         },
         {
           name: 'MA60',
@@ -405,7 +430,7 @@ export function KLineChart({
           data: movingAverage(closes, 60),
           showSymbol: false,
           smooth: true,
-          lineStyle: { width: 1, color: MUTED_LINE },
+          lineStyle: { width: 1, color: P.cyan },
         },
         {
           name: '成交量',
@@ -417,7 +442,7 @@ export function KLineChart({
         },
       ],
     }
-  }, [bars, defaultVisible])
+  }, [bars, defaultVisible, theme])
 
   if (bars.length === 0) return <div className="empty">暂无行情数据</div>
   return (
@@ -448,47 +473,49 @@ export function MonthlyReturnChart({
   returns: Record<string, number>
   height?: number
 }) {
+  const theme = useTheme((state) => state.theme)
   const option = useMemo<EChartsOption>(() => {
+    const P = palette(theme)
     const entries = Object.entries(returns).sort(([a], [b]) => a.localeCompare(b))
     return {
       backgroundColor: 'transparent',
       animation: false,
       tooltip: {
         trigger: 'axis',
-        backgroundColor: 'rgba(13, 18, 27, 0.95)',
-        borderColor: GRID_LINE,
-        textStyle: { color: TEXT, fontSize: 12 },
+        backgroundColor: P.tooltipBg,
+        borderColor: P.grid,
+        textStyle: { color: P.text, fontSize: 12 },
         valueFormatter: (value) => fmtPct(Number(value)),
       },
       grid: { left: 8, right: 8, top: 12, bottom: 8, containLabel: true },
       xAxis: {
         type: 'category',
         data: entries.map(([key]) => key),
-        axisLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { color: AXIS, fontSize: 10, rotate: 40 },
+        axisLine: { lineStyle: { color: P.grid } },
+        axisLabel: { color: P.axis, fontSize: 10, rotate: 40 },
         axisTick: { show: false },
       },
       yAxis: {
         type: 'value',
         axisLabel: {
-          color: AXIS,
+          color: P.axis,
           fontSize: 10,
           formatter: (value: number) => `${(value * 100).toFixed(0)}%`,
         },
-        splitLine: { lineStyle: { color: GRID_LINE } },
+        splitLine: { lineStyle: { color: P.grid } },
       },
       series: [
         {
           type: 'bar',
           data: entries.map(([, value]) => ({
             value,
-            itemStyle: { color: value >= 0 ? UP : DOWN, borderRadius: 2 },
+            itemStyle: { color: value >= 0 ? P.up : P.down, borderRadius: 2 },
           })),
           barMaxWidth: 22,
         },
       ],
     }
-  }, [returns])
+  }, [returns, theme])
 
   if (Object.keys(returns).length === 0) return <div className="empty">暂无月度数据</div>
   return <Chart option={option} height={height} />
@@ -505,7 +532,9 @@ export function NavChart({
   points: { date: string; nav: number }[]
   height?: number
 }) {
+  const theme = useTheme((state) => state.theme)
   const option = useMemo<EChartsOption>(() => {
+    const P = palette(theme)
     const dates = points.map((point) => point.date)
     const values = points.map((point) => point.nav)
     return {
@@ -513,9 +542,9 @@ export function NavChart({
       animation: false,
       tooltip: {
         trigger: 'axis',
-        backgroundColor: 'rgba(13, 18, 27, 0.95)',
-        borderColor: GRID_LINE,
-        textStyle: { color: TEXT, fontSize: 12 },
+        backgroundColor: P.tooltipBg,
+        borderColor: P.grid,
+        textStyle: { color: P.text, fontSize: 12 },
         valueFormatter: (value) => Number(value).toFixed(4),
       },
       grid: { left: 8, right: 16, top: 16, bottom: 10, containLabel: true },
@@ -523,27 +552,27 @@ export function NavChart({
         type: 'category',
         data: dates,
         boundaryGap: false,
-        axisLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { color: AXIS, fontSize: 10 },
+        axisLine: { lineStyle: { color: P.grid } },
+        axisLabel: { color: P.axis, fontSize: 10 },
         axisTick: { show: false },
       },
       yAxis: {
         type: 'value',
         scale: true,
-        axisLabel: { color: AXIS, fontSize: 10, formatter: (value: number) => value.toFixed(3) },
-        splitLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { color: P.axis, fontSize: 10, formatter: (value: number) => value.toFixed(3) },
+        splitLine: { lineStyle: { color: P.grid } },
       },
       series: [
         {
           type: 'line',
           data: values,
           showSymbol: false,
-          lineStyle: { color: ACCENT, width: 1.6 },
-          areaStyle: { color: 'rgba(91, 140, 255, 0.12)' },
+          lineStyle: { color: P.accent, width: 1.6 },
+          areaStyle: { color: P.cyan14 },
         },
       ],
     }
-  }, [points])
+  }, [points, theme])
 
   if (points.length === 0) return <div className="empty">暂无净值数据</div>
   return <Chart option={option} height={height} />

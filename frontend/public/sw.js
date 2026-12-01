@@ -6,9 +6,11 @@
 // 一旦重新构建，旧 HTML 指向的那份 JS 在新镜像里已经不存在 —— 离线或网络抖动时
 // SW 回退到旧 HTML，浏览器去取旧 JS 拿走 404，页面纯白屏且没有任何报错。
 // 所以 HTML 只在每次导航成功时顺手更新，首次安装不预置。
-const CACHE = 'quant-shell-v5'
+const CACHE = 'quant-shell-v6'
 const SHELL = [
   '/manifest.webmanifest',
+  '/fonts/inter-latin-var.woff2',
+  '/fonts/jetbrains-mono-latin-var.woff2',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
@@ -20,10 +22,10 @@ const SHELL = [
 const OFFLINE_HTML = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Quant Terminal · 离线</title>
-<body style="margin:0;height:100vh;display:grid;place-items:center;background:#0d121b;color:#e6edf7;font-family:system-ui,-apple-system,'PingFang SC',sans-serif">
+<body style="margin:0;height:100vh;display:grid;place-items:center;background:#0A0B1A;color:#F8FAFC;font-family:system-ui,-apple-system,'PingFang SC',sans-serif">
 <div style="text-align:center;max-width:420px;padding:24px">
-<div style="font-size:15px;font-weight:500;margin-bottom:8px">暂时连不上服务</div>
-<div style="font-size:13px;line-height:1.7;color:#8b9bb4">检查网络后刷新页面。<br>如果刚更新过版本，按 Ctrl+Shift+R（Mac：Cmd+Shift+R）强制刷新可清掉旧缓存。</div>
+<div style="font-size:15px;font-weight:600;margin-bottom:8px">暂时连不上服务</div>
+<div style="font-size:13px;line-height:1.7;color:rgba(248,250,252,.62)">检查网络后刷新页面。<br>如果刚更新过版本，按 Ctrl+Shift+R（Mac：Cmd+Shift+R）强制刷新可清掉旧缓存。</div>
 </div></body></html>`
 
 self.addEventListener('install', (event) => {
@@ -84,7 +86,12 @@ self.addEventListener('fetch', (event) => {
     caches.match(request).then((cached) => {
       if (cached) return cached
       return fetch(request).then((response) => {
-        if (response.ok && (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/'))) {
+        if (
+          response.ok &&
+          (url.pathname.startsWith('/assets/') ||
+            url.pathname.startsWith('/icons/') ||
+            url.pathname.startsWith('/fonts/'))
+        ) {
           const copy = response.clone()
           caches
             .open(CACHE)

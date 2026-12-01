@@ -52,7 +52,7 @@ export function PaperSessionStatus({
             <dd className="mono tiny">
               {Object.entries(state.last_prices)
                 .map(([symbol, price]) => `${symbol} ${fmtMoney(price)}`)
-                .join(' · ') || '—'}
+                .join(' · ') || '-'}
             </dd>
           </dl>
           {state.error && <Banner kind="danger">{state.error}</Banner>}

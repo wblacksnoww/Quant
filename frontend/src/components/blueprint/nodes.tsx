@@ -1,7 +1,7 @@
 /** 蓝图画布节点组件：普通节点（含内联参数输入）与买入/卖出输出哨兵。 */
 
 import { Handle, Position, type NodeProps } from '@xyflow/react'
-import { BP_DEFS, EDGE_COLORS, type BpNodeData, type BpOutData } from './domain'
+import { BP_DEFS, EDGE_COLORS, GROUP_META, type BpNodeData, type BpOutData } from './domain'
 
 function portColor(kind: 'value' | 'bool'): string {
   return EDGE_COLORS[kind]
@@ -11,14 +11,7 @@ function portColor(kind: 'value' | 'bool'): string {
 export function BpNode(props: NodeProps) {
   const data = props.data as BpNodeData
   const def = BP_DEFS[data.btype] ?? BP_DEFS['const']
-  const groupColor = {
-    const: '#94a3b8',
-    data: '#a78bfa',
-    indicator: '#3b82f6',
-    arith: '#64748b',
-    compare: '#f59e0b',
-    logic: '#10b981',
-  }[def.group]
+  const groupColor = GROUP_META[def.group].color
   const params = def.params ?? []
   const isConst = def.btype === 'const'
   const rightLabel = isConst ? `值 ${data.params?.['value'] ?? 0}` : def.emit === 'bool' ? '信号' : '数值'
@@ -73,7 +66,7 @@ export function BpNode(props: NodeProps) {
           style={{
             top: idx === 0 ? handleTop : handleTop2,
             background: portColor(port.kind),
-            borderColor: '#0f172a',
+            borderColor: 'var(--bg)',
           }}
         />
       ))}
@@ -81,7 +74,7 @@ export function BpNode(props: NodeProps) {
         type="source"
         position={Position.Right}
         id="out"
-        style={{ background: portColor(def.emit), borderColor: '#0f172a' }}
+        style={{ background: portColor(def.emit), borderColor: 'var(--bg)' }}
       />
     </div>
   )
@@ -101,7 +94,7 @@ export function BpOutNode(props: NodeProps) {
         type="target"
         position={Position.Left}
         id="in"
-        style={{ top: '50%', background: portColor('bool'), borderColor: '#0f172a' }}
+        style={{ top: '50%', background: portColor('bool'), borderColor: 'var(--bg)' }}
       />
     </div>
   )

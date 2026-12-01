@@ -250,10 +250,11 @@ export function Empty({
 }
 
 export function Progress({ value }: { value: number }) {
-  const pct = Math.max(0, Math.min(1, value)) * 100
+  const ratio = Math.max(0, Math.min(1, value))
   return (
-    <div className="progress" role="progressbar" aria-valuenow={pct}>
-      <div className="progress-bar" style={{ width: `${pct}%` }} />
+    <div className="progress" role="progressbar" aria-valuenow={ratio * 100}>
+      {/* 宽度恒为 100%，用 scaleX 表达进度，动画只走 transform */}
+      <div className="progress-bar" style={{ transform: `scaleX(${ratio})` }} />
     </div>
   )
 }

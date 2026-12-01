@@ -62,7 +62,7 @@ export function CustomStrategySelect({
           <span style={{ color: 'var(--up)' }}>{error}</span>
         ) : items.length === 0 ? (
           <>
-            还没有自建策略——去
+            还没有自建策略，去
             <Link to="/strategies" style={{ marginLeft: 4 }}>
               策略库
             </Link>
