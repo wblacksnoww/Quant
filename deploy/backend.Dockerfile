@@ -62,10 +62,17 @@ COPY backend /app/backend
 # C++ 原生扩展：builder 里编译好的 _core*.so 放进源码包
 COPY --from=builder /usr/local/lib/python3.12/site-packages/quant/_core*.so /app/backend/quant/
 
-# 启动自检：原生扩展 + CLI 模块入口（CMD 用的是 python -m quant.cli）
+# quant 控制台脚本：运行时阶段只拷源码树、不执行 pip install，pyproject 的
+# [project.scripts] 不会生成。补一个转发到模块入口的壳，运维命令才能照文档写：
+#   docker compose exec backend quant doctor / quant user ... / quant fetch ...
+RUN printf '#!/bin/sh\nexec python -m quant.cli "$@"\n' > /usr/local/bin/quant \
+    && chmod +x /usr/local/bin/quant
+
+# 启动自检：原生扩展 + CLI 模块入口 + quant 壳（CMD 用的是 python -m quant.cli）
 RUN cd /app/backend \
     && python -c "from quant import core_native; assert core_native.HAS_NATIVE, core_native.NATIVE_ERROR" \
     && python -c "import quant.cli" \
+    && quant --help > /dev/null \
     && quant-gateway 2>&1 | head -1
 
 # 非 root 运行；数据目录归 quant 所有，命名卷首次挂载会继承该权限
@@ -82,5 +89,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8000/healthz || exit 1
 
-# 用模块入口而不是 quant 控制台脚本：运行时阶段只拷源码树，未执行 pip install
+# 启动直接走模块入口，少一层 sh 进程；上面的 quant 壳给 docker compose exec 的运维命令用
 CMD ["python", "-m", "quant.cli", "serve", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
