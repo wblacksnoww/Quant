@@ -193,3 +193,18 @@ export const IconTarget = (p: IconProps) => (
     <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
   </Base>
 )
+
+export const IconPie = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M21 12A9 9 0 1 1 12 3v9Z" />
+    <path d="M15 3.5A9 9 0 0 1 20.5 9H15Z" />
+  </Base>
+)
+
+export const IconWallet = (p: IconProps) => (
+  <Base {...p}>
+    <rect x="3" y="7" width="18" height="14" rx="2.5" />
+    <path d="M3 10V6a2 2 0 0 1 2-2h11.5A1.5 1.5 0 0 1 18 5.5V7" />
+    <path d="M15.5 14.5h3" />
+  </Base>
+)

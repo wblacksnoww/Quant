@@ -9,7 +9,7 @@ import { KLineChart } from '../components/Charts'
 import { CardBoard } from '../components/CardBoard'
 import { IndexCards } from '../components/IndexCards'
 import { HotPicks, RankingBoard, type RankMarket } from '../components/Ranking'
-import { Badge, Banner, Button, Card, Empty, Field, Loading, Stat } from '../components/ui'
+import { Badge, Banner, Button, Card, Empty, Field, Loading, Segmented, Stat } from '../components/ui'
 import { IconRefresh, IconSearch, IconTrash } from '../components/icons'
 import { usePolling } from '../hooks/usePolling'
 import {
@@ -397,19 +397,18 @@ export function MarketPage() {
                       </div>
                     )}
                   </div>
-                  <div className="row" style={{ gap: 6 }}>
-                    {(['ALL', 'CN', 'US', 'HK', 'CRYPTO'] as const).map((market) => (
-                      <button
-                        key={market}
-                        type="button"
-                        className={`btn btn-sm${searchMarket === market ? ' btn-primary' : ''}`}
-                        onClick={() => setSearchMarket(market)}
-                        title={market === 'ALL' ? '搜索全部市场' : `只搜索${marketLabel(market)}`}
-                      >
-                        {market === 'ALL' ? '全部' : marketLabel(market)}
-                      </button>
-                    ))}
-                  </div>
+                  <Segmented
+                    label="搜索市场"
+                    value={searchMarket}
+                    options={[
+                      { value: 'ALL', label: '全部' },
+                      { value: 'CN', label: marketLabel('CN') },
+                      { value: 'US', label: marketLabel('US') },
+                      { value: 'HK', label: marketLabel('HK') },
+                      { value: 'CRYPTO', label: marketLabel('CRYPTO') },
+                    ]}
+                    onChange={setSearchMarket}
+                  />
                 </div>
 
                 <HotPicks
@@ -555,7 +554,7 @@ export function MarketPage() {
             render: () => (
               <Card>
                 <form className="row wrap" onSubmit={submit} style={{ alignItems: 'flex-end', gap: 12 }}>
-                  <Field label="标的（兼容旧写法）" style={{ flex: '1 1 240px', maxWidth: 300 }}>
+                  <Field label="标的" style={{ flex: '1 1 240px', maxWidth: 300 }}>
                     <input
                       className="input mono"
                       value={input}
@@ -607,20 +606,20 @@ export function MarketPage() {
                 {cache.length > 0 && (
                   <>
                     <div className="divider" />
-                    <div className="row wrap" style={{ gap: 6 }}>
-                      <span className="tiny faint" style={{ marginRight: 4 }}>
-                        已缓存：
+                    <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+                      <span className="tiny faint" style={{ paddingTop: 6, whiteSpace: 'nowrap' }}>
+                        已缓存
                       </span>
-                      {cache.map((item) => (
-                        <button
-                          key={item.symbol}
-                          type="button"
-                          className={`btn btn-sm${item.symbol === symbol ? ' btn-primary' : ''}`}
-                          onClick={() => void load(item.symbol)}
-                        >
-                          {displayCode(item.symbol)}
-                        </button>
-                      ))}
+                      <Segmented
+                        label="已缓存的标的"
+                        className="seg-wrap"
+                        value={symbol}
+                        options={cache.map((item) => ({
+                          value: item.symbol,
+                          label: displayCode(item.symbol),
+                        }))}
+                        onChange={(next) => void load(next)}
+                      />
                     </div>
                   </>
                 )}

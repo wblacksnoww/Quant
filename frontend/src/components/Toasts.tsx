@@ -24,8 +24,16 @@ export function Toasts() {
               }}
             />
           )}
-          <span>{toast.message}</span>
-          <button type="button" className="toast-close" onClick={() => dismiss(toast.id)}>
+          <span>
+            {toast.message}
+            {toast.repeat > 1 && <span className="toast-repeat">× {toast.repeat}</span>}
+          </span>
+          <button
+            type="button"
+            className="toast-close"
+            onClick={() => dismiss(toast.id)}
+            aria-label="关闭通知"
+          >
             <IconX style={{ width: 12, height: 12 }} />
           </button>
         </div>

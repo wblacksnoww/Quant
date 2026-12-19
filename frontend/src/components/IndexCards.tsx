@@ -99,14 +99,27 @@ export function IndexCards() {
           <div className="card-desc">常用指数实时快照（5 秒刷新，可在右侧编辑）</div>
         </div>
         <div className="row">
-          <Button size="sm" variant="ghost" title="编辑指数卡片" onClick={openEdit}>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon
+            aria-label="编辑指数卡片"
+            title="编辑指数卡片"
+            onClick={openEdit}
+          >
             <IconSettings />
           </Button>
         </div>
       </header>
       <div className="card-body">
         {cards.length === 0 ? (
-          <div className="empty">暂无指数数据，点击右上角编辑添加</div>
+          /* 空状态不占一整块：一行提示 + 直接给入口 */
+          <div className="row" style={{ gap: 10 }}>
+            <span className="small faint">还没有添加指数卡片。</span>
+            <Button size="sm" onClick={openEdit}>
+              <IconSettings /> 添加指数
+            </Button>
+          </div>
         ) : (
           <div className="index-grid">
             {cards.map((item) => {

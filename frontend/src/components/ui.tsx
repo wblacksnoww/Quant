@@ -14,6 +14,8 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: 'md' | 'sm'
   block?: boolean
   loading?: boolean
+  /** 纯图标按钮：渲染成方形，调用方必须同时传 aria-label */
+  icon?: boolean
 }
 
 export function Button({
@@ -21,6 +23,7 @@ export function Button({
   size = 'md',
   block,
   loading,
+  icon,
   children,
   className,
   disabled,
@@ -33,6 +36,7 @@ export function Button({
         'btn',
         variant !== 'default' && `btn-${variant}`,
         size === 'sm' && 'btn-sm',
+        icon && 'btn-icon',
         block && 'btn-block',
         className,
       )}
@@ -40,7 +44,8 @@ export function Button({
       {...rest}
     >
       {loading && <span className="spinner" />}
-      {children}
+      {/* 图标方钮放不下「转圈 + 图标」，加载时只留转圈 */}
+      {icon && loading ? null : children}
     </button>
   )
 }
@@ -155,6 +160,7 @@ const STATUS_MAP: Record<string, { text: string; tone: string }> = {
   queued: { text: '排队中', tone: 'neutral' },
   running: { text: '运行中', tone: 'accent' },
   paused: { text: '已暂停', tone: 'warn' },
+  idle: { text: '空闲', tone: 'neutral' },
   finished: { text: '已完成', tone: 'success' },
   failed: { text: '失败', tone: 'danger' },
   cancelled: { text: '已取消', tone: 'warn' },
@@ -293,7 +299,7 @@ export function Modal({
       >
         <div className="modal-head">
           <div className="card-title">{title}</div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="关闭">
+          <button type="button" className="btn btn-ghost btn-sm btn-icon" onClick={onClose} aria-label="关闭">
             <IconX />
           </button>
         </div>
@@ -322,6 +328,43 @@ export function Tabs<T extends string>({
           role="tab"
           aria-selected={value === option.value}
           className={cx('tab', value === option.value && 'active')}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** 一组互斥的筛选 / 切换（市场、周期、模式）。
+ *
+ * 选中态表达的是「你现在在这里」，不是「点我行动」，所以用柔和强调底而不是主按钮；
+ * 各页面的筛选胶囊统一走它，别再拿 btn-primary 当高亮。 */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+  className,
+}: {
+  value: T
+  options: Array<{ value: T; label: ReactNode; disabled?: boolean; title?: string }>
+  onChange: (value: T) => void
+  /** 无障碍名称，例如「市场筛选」 */
+  label: string
+  className?: string
+}) {
+  return (
+    <div className={cx('seg', className)} role="group" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className={cx('seg-item', value === option.value && 'active')}
+          aria-pressed={value === option.value}
+          disabled={option.disabled}
+          title={option.title}
           onClick={() => onChange(option.value)}
         >
           {option.label}

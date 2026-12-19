@@ -14,10 +14,12 @@ import {
   IconLogout,
   IconMessage,
   IconNews,
+  IconPie,
   IconPlay,
   IconSettings,
   IconShield,
   IconTarget,
+  IconWallet,
   IconWifi,
 } from './icons'
 
@@ -27,40 +29,52 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const PAGES: Record<string, { title: string; sub: string }> = {
-  '/': { title: '总览', sub: '账户、运行与系统状态一屏掌握' },
-  '/market': { title: '行情研究', sub: 'A 股日线与本地数据缓存' },
-  '/news': { title: '新闻政策', sub: '新闻/政策因子：情绪、风险与 Point-in-Time 回测' },
+  '/': { title: '总览', sub: '资金、运行中的策略与最新资讯' },
+  '/market': { title: '行情研究', sub: '多市场行情、自选与本地数据缓存' },
+  '/news': { title: '新闻政策', sub: '新闻与政策流：情绪、风险因子，按发布时点回测' },
   '/feedback': { title: '意见反馈', sub: '提建议、报问题；反馈列表仅管理员可见' },
   '/market/': { title: '标的详情', sub: 'K 线、交易规则与一键启动模拟/实盘' },
   '/strategies': { title: '策略库', sub: '内置策略与参数说明' },
-  '/strategies/blueprint': { title: '蓝图编辑器', sub: '节点数据流图，编译为 spec v2' },
+  '/strategies/blueprint': { title: '蓝图编辑器', sub: '拖拽节点拼装策略，回测、模拟盘与网关直接运行' },
   '/backtest': { title: '回测', sub: '事件驱动引擎，下一根 K 线撮合，杜绝未来函数' },
   '/optimize': { title: '参数寻优', sub: 'walk-forward 滚动验证：只在没参与选参的区间上给结论' },
   '/portfolio': { title: '组合', sub: '权重优化 + 历史成分股：先解决买哪些，再解决买多少' },
-  '/paper': { title: '模拟盘', sub: '与回测共用撮合与会话，仅时间驱动不同' },
+  '/paper': { title: '模拟盘', sub: '在历史或实时行情上按时间推进，验证策略的实时行为' },
   '/live': { title: '实盘', sub: '真实券商/交易所下单：测试网默认，真实资金二次确认' },
-  '/gateway': { title: '交易网关', sub: 'C++ tick 级策略：网格/突破/动量，paper 默认' },
+  '/gateway': { title: '交易网关', sub: 'tick 级策略：网格 / 突破 / 动量，或直接运行策略库里的蓝图' },
   '/funds': { title: '基金', sub: '场外基金申赎记账、持仓与净值跟踪' },
   '/risk': { title: '风控', sub: '下单前逐条校验，拒绝原因全程留痕' },
   '/settings': { title: '设置', sub: '账户安全、审计与系统信息' },
 }
 
+/* 按工作流分组：找机会（研究）→ 做策略并验证（策略）→ 上场（交易）。
+   十一个入口平铺在一组里，用户只能靠记忆找页面。 */
 const NAV = [
   { section: '总览', items: [{ to: '/', label: '仪表盘', icon: IconDashboard, end: true }] },
   {
-    section: '交易研究',
+    section: '研究',
     items: [
       { to: '/market', label: '行情', icon: IconCandles },
       { to: '/news', label: '新闻', icon: IconNews },
+      { to: '/portfolio', label: '组合', icon: IconPie },
+    ],
+  },
+  {
+    section: '策略',
+    items: [
       { to: '/strategies', label: '策略库', icon: IconLayers },
       { to: '/backtest', label: '回测', icon: IconFlask },
       { to: '/optimize', label: '寻优', icon: IconTarget },
-      { to: '/portfolio', label: '组合', icon: IconLayers },
+      { to: '/risk', label: '风控', icon: IconShield },
+    ],
+  },
+  {
+    section: '交易',
+    items: [
       { to: '/paper', label: '模拟盘', icon: IconPlay },
       { to: '/live', label: '实盘', icon: IconWifi },
       { to: '/gateway', label: '网关', icon: IconGateway },
-      { to: '/funds', label: '基金', icon: IconLayers },
-      { to: '/risk', label: '风控', icon: IconShield },
+      { to: '/funds', label: '基金', icon: IconWallet },
     ],
   },
   {
@@ -119,7 +133,7 @@ export function Layout({ children, wsConnected }: { children: ReactNode; wsConne
           <div className="brand-mark">Q</div>
           <div className="brand-text">
             <div className="brand-name">Quant Terminal</div>
-            <div className="brand-sub">A-Share Research</div>
+            <div className="brand-sub">Multi-Market Quant</div>
           </div>
         </div>
 
@@ -154,8 +168,9 @@ export function Layout({ children, wsConnected }: { children: ReactNode; wsConne
             </div>
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="btn btn-ghost btn-sm btn-icon"
               title="退出登录"
+              aria-label="退出登录"
               onClick={() => void logout()}
             >
               <IconLogout />
@@ -213,7 +228,7 @@ export function Layout({ children, wsConnected }: { children: ReactNode; wsConne
               )}
             </button>
             {installEvent && (
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => void installApp()}>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => void installApp()}>
                 安装应用
               </button>
             )}

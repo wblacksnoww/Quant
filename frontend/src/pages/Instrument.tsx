@@ -30,7 +30,7 @@ import type {
   Strategy,
 } from '../api/types'
 import { KLineChart } from '../components/Charts'
-import { Badge, Banner, Button, Card, Empty, Field, Loading, Stat } from '../components/ui'
+import { Badge, Banner, Button, Card, Empty, Field, Loading, Segmented, Stat } from '../components/ui'
 import { IconRefresh } from '../components/icons'
 import { usePolling } from '../hooks/usePolling'
 import {
@@ -457,7 +457,14 @@ export function InstrumentPage() {
           <Button size="sm" onClick={() => void addWatch()}>
             加入自选
           </Button>
-          <Button size="sm" variant="ghost" loading={barsLoading} onClick={() => loadChart(true)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon
+            aria-label="刷新行情"
+            loading={barsLoading}
+            onClick={() => loadChart(true)}
+          >
             <IconRefresh />
           </Button>
         </div>
@@ -500,11 +507,49 @@ export function InstrumentPage() {
       </div>
 
       <Card
-        title="新闻/政策因子"
-        description="1h 窗口 · 情绪/政策风险来自「新闻」页；回测按发布时间 Point-in-Time 对齐"
+        title="K 线"
+        description={
+          bars?.symbol
+            ? `${bars.symbol} · ${bars.name || ''} · ${
+                RANGES.find((item) => item.key === range)?.label ?? ''
+              }（${INTERVAL_LABELS[(RANGES.find((item) => item.key === range) ?? RANGES[0]).interval]}${
+                range === 'today' || range === 'week' ? '，15 秒刷新' : ''
+              }）· 持续缩小会自动扩展到更长的周期`
+            : '行情走势'
+        }
+        actions={
+          <Segmented<RangeKey>
+            label="K 线周期"
+            value={range}
+            onChange={setRange}
+            options={RANGES.map((item) => {
+              const disabled = item.minute && info != null && info.market !== 'CN' && info.market !== 'CRYPTO'
+              return {
+                value: item.key,
+                label: item.label,
+                disabled,
+                title: disabled ? '该市场暂不支持分钟线' : undefined,
+              }
+            })}
+          />
+        }
+        flush
+      >
+        <KLineChart
+          bars={bars?.bars ?? []}
+          height={400}
+          defaultVisible={RANGES.find((item) => item.key === range)?.defaultVisible}
+          onZoomOut={zoomOut}
+          onZoomState={onZoomState}
+        />
+      </Card>
+
+      <Card
+        title="新闻 / 政策因子"
+        description="近 1 小时窗口 · 回测只使用当时已发布的新闻，不会读到未来的消息"
         actions={
           <Button size="sm" variant="ghost" onClick={() => navigate('/news')}>
-            管理新闻
+            查看资讯
           </Button>
         }
       >
@@ -518,61 +563,20 @@ export function InstrumentPage() {
           <Stat
             label="政策风险"
             value={fmtPct(newsFactor?.policy_risk ?? 0)}
-            sub="窗口内最大风险"
+            sub="窗口内最高风险"
             tone={(newsFactor?.policy_risk ?? 0) > 0.5 ? 'down' : undefined}
           />
           <Stat label="置信度" value={fmtPct(newsFactor?.confidence ?? 0)} sub="最高条目" />
           <Stat
-            label="新闻窗口"
+            label="统计窗口"
             value={newsFactor?.window ?? '1h'}
-            sub={newsFactor?.as_of ? 'PIT 计算' : '暂无新闻'}
+            sub={newsFactor?.as_of ? '按发布时间对齐' : '暂无新闻'}
           />
         </div>
       </Card>
 
-      <Card
-        title="K 线"
-        description={
-          bars?.symbol
-            ? `${bars.symbol} · ${bars.name || ''} · ${
-                RANGES.find((item) => item.key === range)?.label ?? ''
-              }（${INTERVAL_LABELS[(RANGES.find((item) => item.key === range) ?? RANGES[0]).interval]}${
-                range === 'today' || range === 'week' ? '，15 秒刷新' : ''
-              }）· 持续缩小会自动扩展到更长的周期`
-            : '行情走势'
-        }
-        actions={
-          <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
-            {RANGES.map((item) => {
-              const disabled = item.minute && info != null && info.market !== 'CN' && info.market !== 'CRYPTO'
-              return (
-                <Button
-                  key={item.key}
-                  size="sm"
-                  variant={range === item.key ? 'primary' : 'ghost'}
-                  disabled={disabled}
-                  title={disabled ? '该市场暂不支持分钟线' : ''}
-                  onClick={() => setRange(item.key)}
-                >
-                  {item.label}
-                </Button>
-              )
-            })}
-          </div>
-        }
-        flush
-      >
-        <KLineChart
-          bars={bars?.bars ?? []}
-          height={400}
-          defaultVisible={RANGES.find((item) => item.key === range)?.defaultVisible}
-          onZoomOut={zoomOut}
-          onZoomState={onZoomState}
-        />
-      </Card>
-
       <div className="grid grid-sidebar">
-        <Card title="交易规则" description="由 core.markets.BoardRules 统一给出，回测/纸盘/实盘一致">
+        <Card title="交易规则" description="回测、模拟盘与实盘使用同一套规则">
           <dl className="kv">
             <dt>市场</dt>
             <dd>
@@ -608,25 +612,18 @@ export function InstrumentPage() {
 
         <Card
           title="启动交易"
-          description={`对 ${symbol} 直接运行策略：模拟盘走回放/实时模拟，实盘发往交易所`}
+          description={`对 ${symbol} 直接运行策略：模拟盘按历史回放或实时模拟，实盘发往券商 / 交易所`}
         >
           <div className="col" style={{ gap: 14 }}>
-            <div className="row" style={{ gap: 6 }}>
-              <Button
-                size="sm"
-                variant={panel === 'paper' ? 'primary' : 'ghost'}
-                onClick={() => setPanel('paper')}
-              >
-                模拟盘
-              </Button>
-              <Button
-                size="sm"
-                variant={panel === 'live' ? 'primary' : 'ghost'}
-                onClick={() => setPanel('live')}
-              >
-                实盘
-              </Button>
-            </div>
+            <Segmented<'paper' | 'live'>
+              label="交易方式"
+              value={panel}
+              onChange={setPanel}
+              options={[
+                { value: 'paper', label: '模拟盘' },
+                { value: 'live', label: '实盘' },
+              ]}
+            />
 
             <Field label="策略">
               <select

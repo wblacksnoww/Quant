@@ -8,8 +8,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { marketApi } from '../api/client'
 import type { QuoteItem, Ranking } from '../api/types'
 import { usePolling } from '../hooks/usePolling'
-import { Card, Empty, Button } from './ui'
-import { IconRefresh } from './icons'
+import { Card, Empty, Button, Segmented } from './ui'
+import { IconCheck, IconPlus, IconRefresh } from './icons'
 import { classForSign, fmtCompact, fmtPrice, fmtSignedPct, marketLabel, priceDigits } from '../utils/format'
 
 export const RANK_MARKETS = [
@@ -99,14 +99,16 @@ export function HotPicks({
                 <span className={`num ${classForSign(item.change_pct)}`}>{pctText(item.change_pct)}</span>
               </button>
               {!inWatch && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
+                <Button
+                  size="sm"
+                  icon
+                  variant="ghost"
                   title="加入自选"
+                  aria-label={`将 ${item.name || item.symbol} 加入自选`}
                   onClick={() => onAdd(item.symbol)}
                 >
-                  +
-                </button>
+                  <IconPlus />
+                </Button>
               )}
             </div>
           )
@@ -179,45 +181,34 @@ export function RankingBoard({
       title="排行榜"
       description="按市场与口径取实时榜单；点击代码查看 K 线，点 + 加入自选"
       actions={
-        <Button size="sm" variant="ghost" loading={loading} onClick={load}>
+        <Button size="sm" variant="ghost" icon aria-label="刷新榜单" loading={loading} onClick={load}>
           <IconRefresh />
         </Button>
       }
     >
       <div className="col" style={{ gap: 12 }}>
-        <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-          {RANK_MARKETS.map((item) => (
-            <button
-              key={item.code}
-              type="button"
-              className={`btn btn-sm${market === item.code ? ' btn-primary' : ''}`}
-              onClick={() => setMarket(item.code)}
-            >
-              {item.label}
-            </button>
-          ))}
-          <span className="faint" style={{ width: 8 }} />
-          {PERIODS.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`btn btn-sm${period === item.key ? ' btn-primary' : ''}`}
-              onClick={() => setPeriod(item.key)}
-            >
-              {item.label}
-            </button>
-          ))}
-          <span className="faint" style={{ width: 8 }} />
-          {SORTS.filter((item) => period === 'day' || item.key !== 'amount').map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`btn btn-sm${effectiveSortKey === item.key ? ' btn-primary' : ''}`}
-              onClick={() => setSortKey(item.key)}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="row wrap" style={{ gap: 8 }}>
+          <Segmented
+            label="市场"
+            value={market}
+            options={RANK_MARKETS.map((item) => ({ value: item.code, label: item.label }))}
+            onChange={setMarket}
+          />
+          <Segmented
+            label="周期"
+            value={period}
+            options={PERIODS.map((item) => ({ value: item.key, label: item.label }))}
+            onChange={setPeriod}
+          />
+          <Segmented
+            label="排序"
+            value={effectiveSortKey}
+            options={SORTS.filter((item) => period === 'day' || item.key !== 'amount').map((item) => ({
+              value: item.key,
+              label: item.label,
+            }))}
+            onChange={setSortKey}
+          />
         </div>
 
         {data?.note ? <div className="tiny faint">{data.note}</div> : null}
@@ -243,7 +234,15 @@ export function RankingBoard({
                   const digits = priceDigits(market, item.price)
                   const inWatch = watchlist.includes(item.symbol)
                   return (
-                    <tr key={item.symbol} style={{ cursor: 'pointer' }} onClick={() => onSelect(item.symbol)}>
+                    <tr
+                      key={item.symbol}
+                      style={{ cursor: 'pointer' }}
+                      tabIndex={0}
+                      onClick={() => onSelect(item.symbol)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') onSelect(item.symbol)
+                      }}
+                    >
                       <td className="mono strong">{item.symbol.split(':')[1] ?? item.symbol}</td>
                       <td>{item.name || '-'}</td>
                       <td className="right num">{fmtPrice(item.price, currency, digits)}</td>
@@ -252,18 +251,20 @@ export function RankingBoard({
                       </td>
                       <td className="right num tiny">{fmtCompact(item.amount)}</td>
                       <td className="right">
-                        <button
-                          type="button"
-                          className="btn btn-sm"
+                        <Button
+                          size="sm"
+                          icon
+                          variant={inWatch ? 'ghost' : 'default'}
                           disabled={inWatch}
                           title={inWatch ? '已在自选' : '加入自选'}
+                          aria-label={inWatch ? '已在自选' : `将 ${item.name || item.symbol} 加入自选`}
                           onClick={(event) => {
                             event.stopPropagation()
                             onAdd(item.symbol)
                           }}
                         >
-                          {inWatch ? '已加' : '+'}
-                        </button>
+                          {inWatch ? <IconCheck /> : <IconPlus />}
+                        </Button>
                       </td>
                     </tr>
                   )

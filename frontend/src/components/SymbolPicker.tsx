@@ -3,8 +3,8 @@
 import { useMemo, useState } from 'react'
 import { marketApi } from '../api/client'
 import type { SymbolInfo } from '../api/types'
-import { Badge, Button } from './ui'
-import { displayCode, marketCodeOf, marketLabel, normalizeInstrumentId } from '../utils/format'
+import { Badge, Button, Segmented } from './ui'
+import { cx, displayCode, marketCodeOf, marketLabel, normalizeInstrumentId } from '../utils/format'
 
 export function SymbolPicker({
   watchlist,
@@ -66,23 +66,18 @@ export function SymbolPicker({
 
   return (
     <div className="col" style={{ gap: 8 }}>
-      <div className="row" style={{ gap: 6 }}>
-        <button
-          type="button"
-          className={`btn btn-sm${mode === 'watch' ? ' btn-primary' : ''}`}
-          onClick={() => setMode('watch')}
-        >
-          从自选选择
-        </button>
-        <button
-          type="button"
-          className={`btn btn-sm${mode === 'search' ? ' btn-primary' : ''}`}
-          onClick={() => setMode('search')}
-        >
-          搜索添加
-        </button>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <Segmented
+          label="标的选择方式"
+          value={mode}
+          options={[
+            { value: 'watch', label: '从自选选择' },
+            { value: 'search', label: '搜索添加' },
+          ]}
+          onChange={setMode}
+        />
         <Badge tone={selected.length >= max ? 'warn' : 'neutral'}>
-          {selected.length} / {max}
+          已选 {selected.length} / {max}
         </Badge>
       </div>
 
@@ -90,20 +85,23 @@ export function SymbolPicker({
         watchlist.length === 0 ? (
           <span className="tiny faint">自选为空：先到「行情」页添加自选，或切换到「搜索添加」。</span>
         ) : (
-          <div className="row wrap" style={{ gap: 6 }}>
-            {watchlist.map((symbol) => {
-              const on = selected.includes(symbol)
-              return (
-                <button
-                  key={symbol}
-                  type="button"
-                  className={`btn btn-sm${on ? ' btn-primary' : ''}`}
-                  onClick={() => toggle(symbol)}
-                >
-                  {displayCode(symbol)}
-                </button>
-              )
-            })}
+          <div className="col" style={{ gap: 6 }}>
+            <div className="seg" style={{ flexWrap: 'wrap' }} role="group" aria-label="自选标的">
+              {watchlist.map((symbol) => {
+                const on = selected.includes(symbol)
+                return (
+                  <button
+                    key={symbol}
+                    type="button"
+                    className={cx('seg-item', on && 'active')}
+                    aria-pressed={on}
+                    onClick={() => toggle(symbol)}
+                  >
+                    {displayCode(symbol)}
+                  </button>
+                )
+              })}
+            </div>
             {watchRemaining.length === 0 && <span className="tiny faint">自选已全部加入</span>}
           </div>
         )
@@ -163,8 +161,9 @@ export function SymbolPicker({
               <button
                 type="button"
                 onClick={() => toggle(symbol)}
-                style={{ cursor: 'pointer', lineHeight: 1 }}
+                style={{ cursor: 'pointer', lineHeight: 1, padding: '0 4px' }}
                 title="移除"
+                aria-label={`移除 ${displayCode(symbol)}`}
               >
                 ✕
               </button>

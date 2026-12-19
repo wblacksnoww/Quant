@@ -653,9 +653,7 @@ export function BacktestPage() {
             {formError && <Banner kind="danger">{formError}</Banner>}
 
             <div className="row between">
-              <span className="tiny faint">
-                多标的策略请使用 <span className="mono">on_bars</span>；回测结果可复现。
-              </span>
+              <span className="tiny faint">同一份参数与数据重复运行，结果可复现。</span>
               <Button type="submit" variant="primary" loading={submitting}>
                 <IconFlask /> 运行回测
               </Button>

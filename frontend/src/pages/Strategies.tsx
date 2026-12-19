@@ -4,13 +4,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ApiError, strategyApi } from '../api/client'
 import type { CustomGraphSpec, CustomSpec, CustomStrategy, Strategy, StrategyParam } from '../api/types'
-import { Badge, Button, Card, Empty, Input, Loading } from '../components/ui'
+import { Badge, Button, Card, Empty, Input, Loading, Segmented } from '../components/ui'
 import { AdminStrategiesCard, SharedStrategiesCard, ShareStrategyModal } from '../components/StrategySharing'
 import { StrategyBuilder, conditionLabel } from '../components/StrategyBuilder'
 import { IconFlask, IconSearch, IconTrash } from '../components/icons'
 import { notify } from '../store/toast'
 import { useAuth } from '../store/auth'
-import { cx } from '../utils/format'
 
 function paramRange(param: StrategyParam): string {
   if (param.choices && param.choices.length > 0) return param.choices.join(' / ')
@@ -143,25 +142,22 @@ export function StrategiesPage() {
               style={{ paddingLeft: 34 }}
             />
           </div>
-          <div className="row wrap" style={{ gap: 6 }}>
-            {categories.map((item) => (
-              <button
-                key={item}
-                type="button"
-                className={cx('btn btn-sm', category === item && 'btn-primary')}
-                onClick={() => setCategory(item)}
-              >
-                {item === 'all' ? '全部' : item}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="策略分类"
+            value={category}
+            onChange={setCategory}
+            options={categories.map((item) => ({
+              value: item,
+              label: item === 'all' ? '全部' : item,
+            }))}
+          />
           <Badge tone="accent">{filtered.length} 个策略</Badge>
         </div>
         <div className="divider" />
         <div className="tiny faint">
-          做多/做空不是两套策略，而是同一策略的两种运行方向：选做空时框架把买卖信号整体翻转。
-          至于能不能真的做空，还取决于市场，A 股与场内股票 ETF 不可做空，美股、港股（指定名单）、
-          虚拟货币可以。
+          每个策略的可调参数见卡片内的表格，回测、模拟盘与实盘共用同一套参数。 做多 /
+          做空是同一策略的两种运行方向：选做空时买卖信号整体翻转；能否真的做空取决于市场， A 股与场内股票 ETF
+          不可做空，美股、港股（指定名单）、虚拟货币可以。
         </div>
       </Card>
 
@@ -188,7 +184,7 @@ export function StrategiesPage() {
               }
               description={strategy.description || '暂无描述'}
               actions={
-                <Link to={`/backtest?strategy=${strategy.id}`} className="btn btn-sm btn-primary">
+                <Link to={`/backtest?strategy=${strategy.id}`} className="btn btn-sm">
                   <IconFlask /> 回测
                 </Link>
               }
@@ -239,7 +235,6 @@ export function StrategiesPage() {
               <div className="divider" />
               <div className="row wrap" style={{ gap: 6 }}>
                 <Badge tone="accent">{strategy.category || '未分类'}</Badge>
-                <span className="tiny faint">参数由后端 ParamSpec 自动生成，新增策略无需改前端。</span>
               </div>
             </Card>
           ))}
@@ -342,7 +337,7 @@ export function StrategiesPage() {
                         <div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
                           <Link
                             to={`/backtest?strategy=custom_rule&custom=${item.id}`}
-                            className="btn btn-sm btn-primary"
+                            className="btn btn-sm"
                           >
                             <IconFlask /> 回测
                           </Link>
@@ -356,7 +351,7 @@ export function StrategiesPage() {
                             </Button>
                           )}
                           {item.update_available && (
-                            <Button size="sm" variant="primary" onClick={() => void syncCustom(item)}>
+                            <Button size="sm" onClick={() => void syncCustom(item)}>
                               同步更新
                             </Button>
                           )}

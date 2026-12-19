@@ -1,7 +1,9 @@
 /* ------------------------------------------------------------------------- */
-/* 应用骨架：未来玻璃                                                        */
-/* 侧栏与顶栏是固定毛玻璃，浮在宇宙径向渐变之上；选中态用渐变指示条 + 玻璃高光。  */
-/* 所有过渡只动 transform / opacity。                                          */
+/* 应用骨架：Apple 式的侧栏 + 磨砂顶栏                                        */
+/*                                                                            */
+/* 侧栏和顶栏是「材质」而不是色块：画布同色、略带透明，配 backdrop-filter 成      */
+/* 磨砂条，内容从下面滚过时透出来。选中项用品牌色着色底，不画左侧指示条。         */
+/* 所有过渡只动 transform / opacity；换底色的悬停交给 ::after 叠层。            */
 /* ------------------------------------------------------------------------- */
 
 .app {
@@ -15,106 +17,83 @@
   width: var(--sidebar);
   display: flex;
   flex-direction: column;
-  gap: var(--s5);
-  padding: var(--s5) var(--s3);
+  padding: 14px 10px 12px;
   background: var(--bg-elevated);
-  border-right: 1px solid var(--hair);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: 12px 0 40px -24px rgba(0, 0, 0, 0.7);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-right: 1px solid var(--hair-soft);
   z-index: 30;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--s3);
-  padding: 0 var(--s2) var(--s4);
-  border-bottom: 1px solid var(--hair-soft);
+  gap: 10px;
+  padding: 4px 10px 14px;
 }
 
-/* 品牌标记：紫粉渐变 + 内高光 + 柔光，是全站最亮的品牌锚点 */
+/* 品牌标记：实心 Kraken 紫的圆角方块，全站唯一的紫色色块之一 */
 .brand-mark {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--radius-sm);
   display: grid;
   place-items: center;
-  background: var(--grad);
+  background: var(--brand);
   color: #fff;
   font-weight: 700;
-  font-size: var(--fs-md);
-  font-family: var(--mono);
-  letter-spacing: -0.04em;
+  font-size: 15px;
+  letter-spacing: -0.02em;
   flex: 0 0 auto;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.14) inset,
-    var(--shadow-glow);
 }
 
 .brand-name {
-  font-size: var(--fs-base);
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   line-height: 1.2;
 }
 
 .brand-sub {
-  font-size: var(--fs-xs);
+  font-size: 11px;
   color: var(--text-faint);
-  font-family: var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .nav {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
   overflow-y: auto;
-  margin: 0 calc(var(--s3) * -1);
-  padding: 0 var(--s3);
+  padding: 0 2px;
 }
 
 .nav-section {
-  margin: var(--s5) var(--s2) var(--s2);
-  font-size: 10px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+  margin: 18px 10px 5px;
+  font-size: 11px;
   font-weight: 600;
-  font-family: var(--mono);
+  color: var(--text-faint);
 }
 
-/* 导航项：hover 用玻璃高光层的 opacity，选中用渐变竖条的 scaleY */
+.nav > div:first-child .nav-section {
+  margin-top: 4px;
+}
+
+/* 导航项：macOS 侧栏的着色圆角行，悬停换底色、不位移。
+   换底色由 ::after 叠层的 opacity 承担，不过渡颜色本身。
+   侧栏是鼠标最常扫过的区域，逐项位移会让整列文字发抖。 */
 .nav-item {
   position: relative;
   isolation: isolate;
   display: flex;
   align-items: center;
-  gap: var(--s3);
-  padding: 8px var(--s2);
+  gap: 9px;
+  height: 34px;
+  padding: 0 10px;
   border-radius: var(--radius-sm);
-  border: 0;
   color: var(--text-dim);
   font-size: var(--fs-md);
-  transition: transform var(--dur-1) var(--ease);
-}
-
-.nav-item::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  border-radius: var(--radius-pill);
-  background: var(--grad);
-  transform: scaleY(0);
-  transform-origin: center;
-  transition: transform var(--dur-2) var(--ease-expo);
-  box-shadow: 0 0 12px rgba(236, 72, 153, 0.6);
 }
 
 .nav-item::after {
@@ -123,73 +102,62 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: var(--glass-hi);
+  background: var(--fill-hi);
   opacity: 0;
-  transition: opacity var(--dur-1) var(--ease);
-}
-
-.nav-item:hover {
-  color: var(--text);
-  text-decoration: none;
-  transform: translateX(2px);
-}
-
-.nav-item:hover::after {
-  opacity: 1;
-}
-
-.nav-item.active {
-  color: var(--text);
-  font-weight: 600;
-  background: var(--grad-soft);
-}
-
-.nav-item.active::before {
-  transform: scaleY(1);
+  transition: opacity var(--dur-fast) var(--ease);
 }
 
 .nav-item svg {
   width: 16px;
   height: 16px;
   flex: 0 0 auto;
-  opacity: 0.8;
+  color: var(--text-faint);
+}
+
+.nav-item:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.nav-item:not(.active):hover::after {
+  opacity: 1;
+}
+
+.nav-item.active {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--accent-soft);
 }
 
 .nav-item.active svg {
-  opacity: 1;
-  color: var(--accent-2);
+  color: var(--accent);
 }
 
 .sidebar-foot {
   margin-top: auto;
-  padding-top: var(--s4);
-  border-top: 1px solid var(--hair-soft);
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
+  padding-top: var(--s2);
 }
 
 .user-chip {
   display: flex;
   align-items: center;
-  gap: var(--s2);
-  padding: var(--s1);
+  gap: 10px;
+  padding: 6px 8px;
   border-radius: var(--radius-sm);
 }
 
+/* 头像：圆形，着色底 + 首字母 */
 .avatar {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-sm);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  font-family: var(--mono);
-  background: var(--grad-cyan);
-  border: 1px solid var(--hair);
-  color: #fff;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--brand-soft);
+  color: var(--accent);
+  flex: 0 0 auto;
 }
 
 .user-meta {
@@ -206,11 +174,8 @@
 }
 
 .user-role {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-faint);
-  font-family: var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
 }
 
 .main {
@@ -221,7 +186,7 @@
   flex-direction: column;
 }
 
-/* 顶栏：吸顶毛玻璃，1px hairline 下边框 */
+/* 顶栏：吸顶的磨砂条（Apple 子导航的做法：画布色 80% + 模糊），下沿一根细线 */
 .topbar {
   position: sticky;
   top: 0;
@@ -230,29 +195,27 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s4);
-  padding: var(--s3) var(--s6);
-  background: var(--glass);
-  border-bottom: 1px solid var(--hair);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  padding: 10px 28px;
+  background: var(--bg-elevated);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--hair-soft);
 }
 
+/* 页面大标题：实色正文色，600 字重 + 负字距 */
 .page-title {
   font-size: var(--fs-lg);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  background: var(--grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--text);
   width: fit-content;
 }
 
 .page-sub {
   font-size: var(--fs-sm);
   color: var(--text-faint);
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 .topbar-right {
@@ -262,37 +225,57 @@
 }
 
 .content {
-  padding: var(--s6);
-  max-width: 1680px;
+  padding: var(--s5) 28px 56px;
+  max-width: 1440px;
   width: 100%;
   margin: 0 auto;
 }
 
-/* 主题切换按钮：玻璃圆钮，图标硬编码 SVG */
+/* 主题切换按钮：与次要按钮同材质的方钮，图标硬编码 SVG。
+   与 .btn 同一手法：悬停换底色由 ::after 叠层的 opacity 承担，transform 只用于按压。 */
 .theme-toggle {
-  width: 34px;
-  height: 34px;
+  position: relative;
+  isolation: isolate;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-pill);
-  background: var(--glass);
-  border: 1px solid var(--hair);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--fill-btn);
   color: var(--text-dim);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  transition: transform var(--dur-1) var(--ease);
   flex: 0 0 auto;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.theme-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--fill-hi);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
 }
 
 .theme-toggle:hover {
-  transform: translateY(-2px);
   color: var(--text);
 }
 
+.theme-toggle:hover::after {
+  opacity: 1;
+}
+
+.theme-toggle:active {
+  transform: scale(0.94);
+}
+
 .theme-toggle svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 
 @media (max-width: 960px) {
@@ -306,7 +289,7 @@
     gap: 8px;
     padding: 10px 12px;
     border-right: 0;
-    border-bottom: 1px solid var(--hair);
+    border-bottom: 1px solid var(--hair-soft);
     overflow-x: auto;
   }
   .brand {
@@ -320,6 +303,7 @@
     flex-direction: row;
     gap: 2px;
     overflow: visible;
+    padding: 0;
   }
   .nav > div {
     display: flex;
@@ -331,19 +315,16 @@
     display: none;
   }
   .nav-item {
-    padding: 7px 10px;
+    height: 32px;
+    padding: 0 10px;
     white-space: nowrap;
   }
   .nav-item span {
     display: none;
   }
-  .nav-item::before {
-    display: none;
-  }
   .sidebar-foot {
     margin: 0 0 0 auto;
     padding: 0;
-    border: 0;
   }
   .user-meta {
     display: none;
@@ -355,7 +336,7 @@
     margin-left: 0;
   }
   .topbar {
-    padding: 12px 16px;
+    padding: 10px 16px;
   }
   .content {
     padding: 16px 14px 40px;

@@ -53,7 +53,7 @@ export function CustomStrategySelect({
             </option>
           ))}
         </select>
-        <Button size="sm" variant="ghost" onClick={load} title="刷新列表">
+        <Button size="sm" variant="ghost" icon aria-label="刷新策略列表" onClick={load}>
           <IconRefresh />
         </Button>
       </div>

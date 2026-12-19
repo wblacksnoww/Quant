@@ -232,7 +232,7 @@ export function PortfolioPage() {
                     flex: 1,
                     height: 8,
                     borderRadius: 'var(--radius-pill)',
-                    background: 'var(--glass-hi)',
+                    background: 'var(--fill-hi)',
                     overflow: 'hidden',
                   }}
                 >
@@ -240,7 +240,7 @@ export function PortfolioPage() {
                     style={{
                       width: `${(weight / Math.max(heaviest, 0.0001)) * 100}%`,
                       height: '100%',
-                      background: 'var(--grad)',
+                      background: 'var(--brand)',
                     }}
                   />
                 </div>

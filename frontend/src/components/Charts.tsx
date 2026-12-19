@@ -27,29 +27,37 @@ function token(name: string, fallback: string): string {
 function palette(theme: Theme) {
   const dark = theme === 'dark'
   return {
-    axis: token('--text-faint', dark ? 'rgba(248, 250, 252, 0.46)' : 'rgba(10, 11, 26, 0.46)'),
-    grid: token('--hair', 'rgba(255, 255, 255, 0.09)'),
-    up: token('--up', '#ff5a5f'),
-    down: token('--down', '#29c47b'),
-    accent: token('--accent', '#a855f7'),
-    accentSoft: token('--text', '#f8fafc'),
-    text: token('--text', '#f8fafc'),
-    surface: token('--surface-solid', '#11122a'),
-    tooltipBg: token('--surface-solid', '#11122a'),
-    borderStrong: token('--border-strong', 'rgba(255, 255, 255, 0.3)'),
-    pink: token('--pink', '#ec4899'),
-    cyan: token('--cyan', '#06b6d4'),
-    violet30: token('--chart-violet-30', 'rgba(124, 58, 237, 0.30)'),
-    violet0: token('--chart-violet-0', 'rgba(124, 58, 237, 0)'),
-    pink04: token('--chart-pink-04', 'rgba(236, 72, 153, 0.04)'),
-    pink26: token('--chart-pink-26', 'rgba(236, 72, 153, 0.26)'),
-    upVol: token('--chart-up-vol', 'rgba(255, 93, 108, 0.55)'),
-    downVol: token('--chart-down-vol', 'rgba(46, 204, 143, 0.55)'),
-    sliderTrack: token('--chart-slider-track', 'rgba(127, 127, 160, 0.07)'),
-    sliderFill: token('--chart-slider-fill', 'rgba(124, 58, 237, 0.16)'),
-    cyan14: token('--chart-cyan-14', 'rgba(6, 182, 212, 0.14)'),
+    axis: token('--text-faint', dark ? 'rgba(235, 235, 245, 0.55)' : '#686b82'),
+    grid: token('--hair', dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.09)'),
+    up: token('--up', dark ? '#ff6961' : '#d92d20'),
+    down: token('--down', dark ? '#30d158' : '#0c8047'),
+    // 主线用品牌紫，第二条线用同色系的浅紫，系统状态用蓝
+    accent: token('--brand', '#7132f5'),
+    alt: token('--alt', dark ? '#b39dff' : '#a385ff'),
+    info: token('--info', dark ? '#0a84ff' : '#0071e3'),
+    muted: token('--text-faint', dark ? 'rgba(235, 235, 245, 0.55)' : '#686b82'),
+    text: token('--text', dark ? '#f5f5f7' : '#101114'),
+    surface: token('--surface-solid', dark ? '#1c1c1e' : '#ffffff'),
+    tooltipBg: token('--surface-solid', dark ? '#1c1c1e' : '#ffffff'),
+    borderStrong: token('--border-strong', dark ? 'rgba(255, 255, 255, 0.3)' : 'rgba(0, 0, 0, 0.26)'),
+    brand30: token('--chart-brand-30', 'rgba(113, 50, 245, 0.28)'),
+    brand0: token('--chart-brand-0', 'rgba(113, 50, 245, 0)'),
+    alt04: token('--chart-alt-04', 'rgba(163, 133, 255, 0.05)'),
+    alt26: token('--chart-alt-26', 'rgba(163, 133, 255, 0.26)'),
+    upVol: token('--chart-up-vol', 'rgba(217, 45, 32, 0.5)'),
+    downVol: token('--chart-down-vol', 'rgba(20, 158, 97, 0.5)'),
+    sliderTrack: token('--chart-slider-track', 'rgba(120, 120, 128, 0.08)'),
+    sliderFill: token('--chart-slider-fill', 'rgba(113, 50, 245, 0.16)'),
+    info14: token('--chart-info-14', 'rgba(0, 113, 227, 0.14)'),
   }
 }
+
+/**
+ * ECharts 画在 canvas 上，拿不到 CSS 的 font-family，默认回落到浏览器的 sans-serif
+ * （Linux 上往往是另一套字体）。显式给和应用一致的字体栈，图上的数字才和表格对得上。
+ */
+const CHART_FONT =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif"
 
 interface ChartProps {
   option: EChartsOption
@@ -106,7 +114,7 @@ export function Chart({ option, height = 300, className, onZoomOut, onZoomChange
   }, [])
 
   useEffect(() => {
-    chartRef.current?.setOption(option, true)
+    chartRef.current?.setOption({ textStyle: { fontFamily: CHART_FONT }, ...option }, true)
   }, [option])
 
   return <div ref={hostRef} className={className ?? 'chart'} style={{ height }} />
@@ -231,8 +239,8 @@ export function EquityChart({
           lineStyle: { width: 1.6, color: P.accent },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: P.violet30 },
-              { offset: 1, color: P.violet0 },
+              { offset: 0, color: P.brand30 },
+              { offset: 1, color: P.brand0 },
             ]),
           },
         },
@@ -245,11 +253,11 @@ export function EquityChart({
                 yAxisIndex: 1,
                 data: drawdown,
                 showSymbol: false,
-                lineStyle: { width: 1, color: P.pink },
+                lineStyle: { width: 1, color: P.alt },
                 areaStyle: {
                   color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                    { offset: 0, color: P.pink04 },
-                    { offset: 1, color: P.pink26 },
+                    { offset: 0, color: P.alt04 },
+                    { offset: 1, color: P.alt26 },
                   ]),
                 },
               },
@@ -414,7 +422,7 @@ export function KLineChart({
           data: movingAverage(closes, 5),
           showSymbol: false,
           smooth: true,
-          lineStyle: { width: 1, color: P.accentSoft },
+          lineStyle: { width: 1.2, color: P.accent },
         },
         {
           name: 'MA20',
@@ -422,7 +430,7 @@ export function KLineChart({
           data: movingAverage(closes, 20),
           showSymbol: false,
           smooth: true,
-          lineStyle: { width: 1, color: P.accent },
+          lineStyle: { width: 1.2, color: P.info },
         },
         {
           name: 'MA60',
@@ -430,7 +438,7 @@ export function KLineChart({
           data: movingAverage(closes, 60),
           showSymbol: false,
           smooth: true,
-          lineStyle: { width: 1, color: P.cyan },
+          lineStyle: { width: 1.2, color: P.muted },
         },
         {
           name: '成交量',
@@ -568,7 +576,7 @@ export function NavChart({
           data: values,
           showSymbol: false,
           lineStyle: { color: P.accent, width: 1.6 },
-          areaStyle: { color: P.cyan14 },
+          areaStyle: { color: P.info14 },
         },
       ],
     }

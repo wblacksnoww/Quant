@@ -1,4 +1,5 @@
-/** 亮暗主题：单一主题锁，只切换 data-theme 属性，配色仍全部来自 tokens.css。 */
+/** 亮暗主题：单一主题锁，只切换 data-theme 属性，配色仍全部来自 tokens.css。
+ *  默认浅色（Kraken 与 Apple 的设计都以白底为准），深色是可选的一套。 */
 
 import { create } from 'zustand'
 
@@ -7,14 +8,14 @@ export type Theme = 'dark' | 'light'
 const STORAGE_KEY = 'quant-theme'
 
 function readInitial(): Theme {
-  if (typeof document === 'undefined') return 'dark'
+  if (typeof document === 'undefined') return 'light'
   // 优先用已落地的属性（避免首屏闪烁），其次读本地偏好
   const attr = document.documentElement.getAttribute('data-theme')
   if (attr === 'light' || attr === 'dark') return attr
   try {
-    return localStorage.getItem(STORAGE_KEY) === 'light' ? 'light' : 'dark'
+    return localStorage.getItem(STORAGE_KEY) === 'dark' ? 'dark' : 'light'
   } catch {
-    return 'dark'
+    return 'light'
   }
 }
 
@@ -22,7 +23,7 @@ function apply(theme: Theme) {
   if (typeof document === 'undefined') return
   document.documentElement.setAttribute('data-theme', theme)
   const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', theme === 'dark' ? '#0A0B1A' : '#F4F2FB')
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#0E0E10' : '#F5F5F7')
   try {
     localStorage.setItem(STORAGE_KEY, theme)
   } catch {

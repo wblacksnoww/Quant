@@ -26,7 +26,7 @@ export function PaperSessionStatus({
     <Card
       title="会话状态"
       actions={
-        <Button size="sm" variant="ghost" onClick={onRefresh}>
+        <Button size="sm" variant="ghost" icon aria-label="刷新模拟盘状态" onClick={onRefresh}>
           <IconRefresh />
         </Button>
       }

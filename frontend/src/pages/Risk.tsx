@@ -69,7 +69,7 @@ export function RiskPage() {
 
       <Card
         title="风控执行链路"
-        description="风控在引擎侧执行，前端选择的预设只是一组阈值"
+        description="下单前逐条校验；预设只是一组常用阈值，每一条都可以单独覆盖"
         actions={
           <Link to="/backtest" className="btn btn-sm btn-primary">
             <IconFlask /> 带着风控回测
@@ -196,13 +196,13 @@ export function RiskPage() {
 
       <Card title="自定义风控">
         <div className="small muted">
-          回测与模拟盘 API 都接受 <span className="mono">risk</span> 数组，可逐条覆盖阈值：
+          回测与模拟盘都可以逐条覆盖阈值（通过 <span className="mono">risk</span> 参数传入），格式如下：
           <pre className="code-block" style={{ marginTop: 10 }}>{`"risk": [
   { "id": "max_position_pct", "enabled": true, "limit": 0.2 },
   { "id": "order_rate_limit", "max_orders": 20, "window_seconds": 60 },
   { "id": "blacklist", "symbols": ["600519"] }
 ]`}</pre>
-          传入 <span className="mono">null</span> 使用内置默认；前端预设只是这些数组的快捷方式。
+          不传则使用所选预设的默认值。
         </div>
         <div className="divider" />
         <Button size="sm" onClick={() => window.history.back()}>

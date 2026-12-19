@@ -2,7 +2,8 @@
  *
  * - 编辑模式下拖动 ⠿ 手柄排序、切换宽/窄、隐藏/显示卡片；
  * - 布局（顺序、宽窄、可见性）存 localStorage，刷新后保留；
- * - 默认两列网格，窄屏自动单列。
+ * - 默认两列网格，窄屏自动单列；
+ * - 个别卡片可以默认隐藏（如运维细节），需要时在「编辑布局」里打开。
  */
 
 import { useEffect, useMemo, useState } from 'react'
@@ -14,6 +15,8 @@ export interface BoardItem {
   id: string
   title: string
   wide?: boolean
+  /** 默认不显示，可在编辑布局里打开（用于运维细节等低频卡片） */
+  hidden?: boolean
   render: () => ReactNode
 }
 
@@ -24,7 +27,7 @@ interface CellConfig {
 }
 
 function defaultsOf(items: BoardItem[]): CellConfig[] {
-  return items.map((item) => ({ id: item.id, visible: true, wide: Boolean(item.wide) }))
+  return items.map((item) => ({ id: item.id, visible: !item.hidden, wide: Boolean(item.wide) }))
 }
 
 function mergeConfig(items: BoardItem[], stored: unknown): CellConfig[] {
@@ -117,17 +120,23 @@ export function CardBoard({ storageKey, items }: { storageKey: string; items: Bo
               恢复默认
             </Button>
           )}
-          <Button
-            size="sm"
-            variant={editing ? 'primary' : 'default'}
-            onClick={() => {
-              setEditing((value) => !value)
-              setDragging(null)
-              setOver(null)
-            }}
-          >
-            {editing ? '完成' : '编辑布局'}
-          </Button>
+          {editing ? (
+            <Button size="sm" variant="primary" onClick={() => setEditing(false)}>
+              完成
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setEditing(true)
+                setDragging(null)
+                setOver(null)
+              }}
+            >
+              编辑布局
+            </Button>
+          )}
         </div>
       </div>
 

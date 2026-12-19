@@ -130,7 +130,9 @@ export function Login() {
           <div>
             <div className="login-title">Quant Terminal</div>
             <div className="login-sub">
-              {mode === 'login' ? 'A 股量化研究 · 回测与模拟交易' : '注册后需管理员审核 · 提交后请耐心等待'}
+              {mode === 'login'
+                ? '多市场量化研究 · 回测、模拟与实盘'
+                : '注册后需管理员审核 · 提交后请耐心等待'}
             </div>
           </div>
         </div>

@@ -1,16 +1,22 @@
 /* ------------------------------------------------------------------------- */
-/* 设计令牌：未来玻璃（Future Glass）                                        */
+/* 设计令牌：Kraken 紫 × Apple 布局                                            */
 /*                                                                            */
 /* 全站单一主题锁：所有颜色、圆角、阴影、动效只从这里取，组件里不写死色值。      */
 /*                                                                            */
-/* 1. 深靛蓝宇宙底 #0A0B1A + 三处径向渐变；毛玻璃靠 bg-white/5 +              */
-/*    backdrop-blur + 1px hairline 边框表达，不靠实色块堆叠。                  */
-/* 2. 品牌渐变 #7C3AED → #EC4899 只用于 CTA、选中态、标题与图表主线；         */
-/*    第三色 #06B6D4 用于实时/在线等状态。涨跌红绿是独立的语义色（A 股口径），  */
-/*    不参与品牌表达，避免粉紫和涨红混淆。                                     */
-/* 3. 数据密集区（表头、下拉、模态）用 --surface-solid 实心底，保证可读性；     */
-/*    卡片与容器才用半透明玻璃。                                               */
-/* 4. 暗色默认，[data-theme="light"] 覆盖同一套变量，不引入第二套配色。        */
+/* 视觉语言取自 Kraken（awesome-design-md 的分析稿），布局与质感取自 Apple：      */
+/*                                                                            */
+/* 1. 画布：浅色是 Apple 的米白 #F5F5F7，卡片是纯白 + 1px 细线 + 16px 圆角，      */
+/*    不加阴影，层次靠「表面换色」而不是投影。深色按 Apple 深色模式的分组列表：    */
+/*    近黑画布 + #1C1C1E 卡片。                                                 */
+/* 2. 品牌色只有一个：Kraken 紫 #7132F5。用于主按钮、链接、选中态和焦点环；         */
+/*    没有第二个品牌色，也没有装饰渐变。涨跌红绿是独立的语义色（A 股口径），        */
+/*    不参与品牌表达。                                                          */
+/* 3. 强调色纪律：一屏只有一个实心主按钮。「选中」一律用 --accent-soft 的着色底，   */
+/*    分段开关用 iOS 的滑块，都不借用主按钮的实心紫。                             */
+/* 4. 字体：系统字体优先（macOS / iOS 上就是 SF Pro），其他平台回落到自托管的       */
+/*    Inter。标题 600 字重 + 负字距，正文 400；字重只用 400 / 500 / 600。           */
+/*    中文标签不用等宽 + 字距 + 大写那一套（只适合拉丁字母）。                      */
+/* 5. 深浅两套是同一组变量：:root 为浅色（默认），[data-theme='dark'] 整体覆盖。     */
 /* ------------------------------------------------------------------------- */
 
 /* 字体自托管在 public/fonts，同源加载，不依赖 CDN。latin 子集 + 系统中文回退 */
@@ -31,98 +37,111 @@
 }
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  /* --- 宇宙底 ------------------------------------------------------------ */
-  --bg: #0a0b1a;
-  --bg-elevated: rgba(13, 14, 32, 0.72);
-  --bg-grad-a: rgba(124, 58, 237, 0.3);
-  --bg-grad-b: rgba(236, 72, 153, 0.2);
-  --bg-grad-c: rgba(6, 182, 212, 0.16);
-
-  /* --- 玻璃表面 ---------------------------------------------------------- */
-  --panel: rgba(255, 255, 255, 0.05);
-  --panel-2: rgba(255, 255, 255, 0.075);
-  --panel-3: rgba(255, 255, 255, 0.105);
-  --glass: rgba(255, 255, 255, 0.05);
-  --glass-2: rgba(255, 255, 255, 0.03);
-  --glass-hi: rgba(255, 255, 255, 0.09);
-
-  /* 表格表头 / 下拉 / 模态等需要不透底的地方 */
-  --surface-solid: #11122a;
-  --surface-solid-2: #171935;
+  /* --- 画布与表面 -------------------------------------------------------- */
+  --bg: #f5f5f7;
+  /* 侧栏与顶栏的材质：画布同色、略带透明，配 backdrop-filter 成磨砂条 */
+  --bg-elevated: rgba(246, 246, 248, 0.8);
+  /* 卡片、表头、弹窗等需要不透底的面 */
+  --surface-solid: #ffffff;
+  /* 卡片里再分一层的浅底 */
+  --surface-solid-2: #fafafc;
+  /* 输入框：卡片是白的，输入框也用白 + 描边区分 */
+  --field-bg: #ffffff;
+  /* 通知一类需要磨砂的浮层 */
+  --overlay: rgba(250, 250, 252, 0.86);
+  /* 卡片内的浅灰填充（指标块、代码块、分段开关的槽） */
+  --fill: rgba(120, 120, 128, 0.06);
+  /* 悬停填充 */
+  --fill-hi: rgba(120, 120, 128, 0.1);
+  /* 次要按钮的灰底 */
+  --fill-btn: rgba(120, 120, 128, 0.1);
 
   /* --- 细线 -------------------------------------------------------------- */
-  --hair: rgba(255, 255, 255, 0.09);
-  --hair-soft: rgba(255, 255, 255, 0.055);
-  --hair-strong: rgba(255, 255, 255, 0.17);
-  --border: rgba(255, 255, 255, 0.17);
-  --border-soft: rgba(255, 255, 255, 0.075);
-  --border-strong: rgba(255, 255, 255, 0.3);
+  --hair: rgba(0, 0, 0, 0.09);
+  --hair-soft: rgba(0, 0, 0, 0.055);
+  --hair-strong: rgba(0, 0, 0, 0.16);
+  --border: rgba(0, 0, 0, 0.14);
+  --border-soft: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.26);
 
   /* --- 文字 -------------------------------------------------------------- */
-  --text: #f8fafc;
-  --text-dim: rgba(248, 250, 252, 0.72);
-  --text-faint: rgba(248, 250, 252, 0.46);
+  --text: #101114;
+  --text-dim: #484b5e;
+  --text-faint: #686b82;
 
-  /* --- 品牌 -------------------------------------------------------------- */
-  /* 强调色用亮紫，保证在深靛蓝底上有足够对比；深紫只做渐变起点 */
-  --violet: #7c3aed;
-  --pink: #ec4899;
-  --cyan: #06b6d4;
-  --accent: #a855f7;
-  --accent-2: #c084fc;
-  --accent-soft: rgba(124, 58, 237, 0.16);
-  --grad: linear-gradient(135deg, #7c3aed 0%, #ec4899 100%);
-  --grad-cyan: linear-gradient(135deg, #06b6d4 0%, #7c3aed 100%);
-  --grad-soft: linear-gradient(135deg, rgba(124, 58, 237, 0.18), rgba(236, 72, 153, 0.18));
+  /* --- 品牌：Kraken 紫 ---------------------------------------------------- */
+  --brand: #7132f5;
+  --brand-dark: #5741d8;
+  --brand-deep: #5b1ecf;
+  --brand-soft: rgba(133, 91, 251, 0.16);
+  /* 链接、选中文字、焦点环：深色模式下换成更亮的一档保证对比度 */
+  --accent: #7132f5;
+  --accent-2: #5b1ecf;
+  --accent-soft: rgba(113, 50, 245, 0.12);
+  --accent-ring: rgba(113, 50, 245, 0.22);
+  /* 图表里的第二条线：同一色系的浅紫 */
+  --alt: #a385ff;
+  /* 「在线 / 实时」这类系统状态色，不与涨跌红绿混淆 */
+  --info: #0071e3;
+  --info-soft: rgba(0, 113, 227, 0.12);
 
   /* --- 图表专用：ECharts 画在 canvas 上，CSS 变量不可见，需显式色值 -------- */
-  --chart-violet-30: rgba(124, 58, 237, 0.3);
-  --chart-violet-0: rgba(124, 58, 237, 0);
-  --chart-pink-04: rgba(236, 72, 153, 0.04);
-  --chart-pink-26: rgba(236, 72, 153, 0.26);
-  --chart-up-vol: rgba(255, 93, 108, 0.55);
-  --chart-down-vol: rgba(46, 204, 143, 0.55);
-  --chart-slider-track: rgba(127, 127, 160, 0.07);
-  --chart-slider-fill: rgba(124, 58, 237, 0.16);
-  --chart-cyan-14: rgba(6, 182, 212, 0.14);
+  --chart-brand-30: rgba(113, 50, 245, 0.28);
+  --chart-brand-0: rgba(113, 50, 245, 0);
+  --chart-alt-04: rgba(163, 133, 255, 0.05);
+  --chart-alt-26: rgba(163, 133, 255, 0.26);
+  --chart-up-vol: rgba(217, 45, 32, 0.5);
+  --chart-down-vol: rgba(20, 158, 97, 0.5);
+  --chart-slider-track: rgba(120, 120, 128, 0.08);
+  --chart-slider-fill: rgba(113, 50, 245, 0.16);
+  --chart-info-14: rgba(0, 113, 227, 0.14);
 
   /* --- 蓝图节点：六组分类色 + 两种连线色，组件只引用 var() ---------------- */
-  --bp-const: #94a3b8;
-  --bp-data: #a78bfa;
-  --bp-indicator: #3b82f6;
-  --bp-arith: #64748b;
-  --bp-compare: #f59e0b;
-  --bp-logic: #10b981;
-  --bp-edge-value: #06b6d4;
-  --bp-edge-bool: #e0a44a;
+  --bp-const: #64748b;
+  --bp-data: #7132f5;
+  --bp-indicator: #0a84ff;
+  --bp-arith: #475569;
+  --bp-compare: #d97706;
+  --bp-logic: #0f9d58;
+  --bp-edge-value: #0891b2;
+  --bp-edge-bool: #b45309;
 
   /* --- 语义色：涨红跌绿，A 股口径，独立于品牌 ---------------------------- */
-  --up: #ff5a5f;
-  --up-soft: rgba(255, 90, 95, 0.12);
-  --down: #29c47b;
-  --down-soft: rgba(41, 196, 123, 0.12);
-  --warn: #e0a44a;
-  --warn-soft: rgba(224, 164, 74, 0.12);
+  --up: #d92d20;
+  --up-soft: rgba(217, 45, 32, 0.1);
+  --down: #0c8047;
+  --down-soft: rgba(20, 158, 97, 0.12);
+  --success: #026b3f;
+  --success-soft: rgba(20, 158, 97, 0.16);
+  --danger: #d70015;
+  --danger-soft: rgba(255, 59, 48, 0.12);
+  --warn: #b45309;
+  --warn-soft: rgba(245, 158, 11, 0.14);
 
   /* --- 形状：同一套圆角阶梯 ---------------------------------------------- */
-  --radius-sm: 10px;
-  --radius: 14px;
-  --radius-lg: 20px;
-  --radius-xl: 28px;
+  --radius-xs: 7px; /* 徽标、分段开关的选项 */
+  --radius-sm: 9px; /* 小号控件、导航项 */
+  --radius-md: 12px; /* 按钮、输入框、提示条 */
+  --radius: 16px; /* 卡片 */
+  --radius-lg: 20px; /* 弹窗、登录卡 */
   --radius-pill: 999px;
 
-  /* --- 阴影：轻微内高光 + 大范围柔光，不叠硬边 --------------------------- */
-  --shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 24px 48px -24px rgba(0, 0, 0, 0.65);
+  /* --- 分段开关（iOS）：灰槽 + 白色滑块 ---------------------------------- */
+  --seg-track: rgba(120, 120, 128, 0.12);
+  --seg-thumb: #ffffff;
+  --shadow-seg: 0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04);
+
+  /* --- 阴影：卡片不带阴影（Apple 的层次靠表面换色）；只有浮层才投影 -------- */
+  --shadow: none;
   --shadow-pop:
-    0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 30px 80px -20px rgba(0, 0, 0, 0.75),
-    0 0 0 1px rgba(255, 255, 255, 0.05);
-  --shadow-glow: 0 18px 42px -14px rgba(124, 58, 237, 0.5);
+    0 0 0 1px rgba(0, 0, 0, 0.04), 0 2px 6px rgba(0, 0, 0, 0.05), 0 16px 40px -12px rgba(0, 0, 0, 0.22);
 
   /* --- 动效 -------------------------------------------------------------- */
   --ease: cubic-bezier(0.25, 1, 0.5, 1); /* ease-out-quart */
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 110ms; /* 悬停高亮：要跟手，慢了像一层灰雾浮起 */
   --dur-1: 180ms;
   --dur-2: 300ms;
   --dur-3: 520ms;
@@ -138,79 +157,97 @@
   --s8: 64px;
 
   /* --- 字号 -------------------------------------------------------------- */
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 13px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 13.5px;
+  --fs-title: 15px; /* 卡片标题 */
   --fs-base: 14px;
-  --fs-lg: 18px;
-  --fs-xl: 24px;
-  --fs-2xl: 32px;
+  --fs-lg: 22px; /* 页面大标题 */
+  --fs-xl: 28px; /* 关键数字 */
+  --fs-2xl: 34px;
 
-  --sidebar: 240px;
-  --mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  /* --- 控件 -------------------------------------------------------------- */
+  --control-h: 36px;
+  --control-h-sm: 30px;
+  --sidebar: 236px;
+
+  --mono: 'SF Mono', ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace;
   --sans:
-    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', 'Noto Sans SC', ui-sans-serif, sans-serif;
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Noto Sans SC', ui-sans-serif, system-ui, sans-serif;
 }
 
 /* ------------------------------------------------------------------------- */
-/* 亮色主题：同一套 token，只换底色与透明度方向                                */
+/* 深色主题：Apple 分组列表式：近黑画布 + #1C1C1E 卡片，同一组变量整体覆盖      */
 /* ------------------------------------------------------------------------- */
-[data-theme='light'] {
-  color-scheme: light;
+[data-theme='dark'] {
+  color-scheme: dark;
 
-  --bg: #f4f2fb;
-  --bg-elevated: rgba(255, 255, 255, 0.72);
-  --bg-grad-a: rgba(124, 58, 237, 0.22);
-  --bg-grad-b: rgba(236, 72, 153, 0.16);
-  --bg-grad-c: rgba(6, 182, 212, 0.13);
+  --bg: #0e0e10;
+  --bg-elevated: rgba(22, 22, 24, 0.72);
+  --surface-solid: #1c1c1e;
+  --surface-solid-2: #232325;
+  --field-bg: rgba(255, 255, 255, 0.05);
+  --overlay: rgba(44, 44, 46, 0.86);
+  --fill: rgba(255, 255, 255, 0.05);
+  --fill-hi: rgba(255, 255, 255, 0.09);
+  --fill-btn: rgba(120, 120, 128, 0.22);
 
-  --panel: rgba(255, 255, 255, 0.62);
-  --panel-2: rgba(255, 255, 255, 0.78);
-  --panel-3: rgba(255, 255, 255, 0.9);
-  --glass: rgba(255, 255, 255, 0.62);
-  --glass-2: rgba(255, 255, 255, 0.44);
-  --glass-hi: rgba(255, 255, 255, 0.86);
+  --hair: rgba(255, 255, 255, 0.1);
+  --hair-soft: rgba(255, 255, 255, 0.06);
+  --hair-strong: rgba(255, 255, 255, 0.18);
+  --border: rgba(255, 255, 255, 0.14);
+  --border-soft: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.3);
 
-  --surface-solid: #ffffff;
-  --surface-solid-2: #f7f5fd;
+  --text: #f5f5f7;
+  --text-dim: rgba(235, 235, 245, 0.72);
+  --text-faint: rgba(235, 235, 245, 0.55);
 
-  --hair: rgba(10, 11, 26, 0.09);
-  --hair-soft: rgba(10, 11, 26, 0.055);
-  --hair-strong: rgba(10, 11, 26, 0.16);
-  --border: rgba(10, 11, 26, 0.16);
-  --border-soft: rgba(10, 11, 26, 0.075);
-  --border-strong: rgba(10, 11, 26, 0.28);
+  --brand-soft: rgba(133, 91, 251, 0.24);
+  --accent: #a991ff;
+  --accent-2: #c4b5fd;
+  --accent-soft: rgba(169, 145, 255, 0.18);
+  --accent-ring: rgba(169, 145, 255, 0.34);
+  --alt: #b39dff;
+  --info: #0a84ff;
+  --info-soft: rgba(10, 132, 255, 0.2);
 
-  --text: #0a0b1a;
-  --text-dim: rgba(10, 11, 26, 0.68);
-  --text-faint: rgba(10, 11, 26, 0.46);
+  --chart-brand-30: rgba(150, 110, 255, 0.3);
+  --chart-brand-0: rgba(150, 110, 255, 0);
+  --chart-alt-04: rgba(179, 157, 255, 0.04);
+  --chart-alt-26: rgba(179, 157, 255, 0.24);
+  --chart-up-vol: rgba(255, 105, 97, 0.5);
+  --chart-down-vol: rgba(48, 209, 88, 0.5);
+  --chart-slider-track: rgba(120, 120, 128, 0.14);
+  --chart-slider-fill: rgba(169, 145, 255, 0.2);
+  --chart-info-14: rgba(10, 132, 255, 0.16);
 
-  --accent: #7c3aed;
-  --accent-2: #9333ea;
-  --accent-soft: rgba(124, 58, 237, 0.12);
+  --bp-const: #94a3b8;
+  --bp-data: #a78bfa;
+  --bp-indicator: #3b82f6;
+  --bp-arith: #94a3b8;
+  --bp-compare: #f59e0b;
+  --bp-logic: #10b981;
+  --bp-edge-value: #22c1e8;
+  --bp-edge-bool: #e0a44a;
 
-  --shadow: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 24px 48px -24px rgba(10, 11, 26, 0.22);
-  --shadow-pop:
-    0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 30px 80px -20px rgba(10, 11, 26, 0.28),
-    0 0 0 1px rgba(10, 11, 26, 0.06);
-  --shadow-glow: 0 18px 42px -14px rgba(124, 58, 237, 0.32);
+  --up: #ff6961;
+  --up-soft: rgba(255, 105, 97, 0.16);
+  --down: #30d158;
+  --down-soft: rgba(48, 209, 88, 0.16);
+  --success: #30d158;
+  --success-soft: rgba(48, 209, 88, 0.18);
+  --danger: #ff6961;
+  --danger-soft: rgba(255, 105, 97, 0.18);
+  --warn: #ff9f0a;
+  --warn-soft: rgba(255, 159, 10, 0.16);
 
-  --chart-violet-30: rgba(124, 58, 237, 0.22);
-  --chart-pink-04: rgba(236, 72, 153, 0.03);
-  --chart-pink-26: rgba(236, 72, 153, 0.2);
-  --chart-slider-track: rgba(10, 11, 26, 0.06);
-  --chart-slider-fill: rgba(124, 58, 237, 0.14);
-  --chart-cyan-14: rgba(6, 182, 212, 0.12);
+  --seg-track: rgba(120, 120, 128, 0.24);
+  --seg-thumb: #636366;
+  --shadow-seg: 0 3px 8px rgba(0, 0, 0, 0.5), 0 3px 1px rgba(0, 0, 0, 0.3);
 
-  --bp-const: #64748b;
-  --bp-data: #7c3aed;
-  --bp-indicator: #2563eb;
-  --bp-arith: #475569;
-  --bp-compare: #d97706;
-  --bp-logic: #059669;
-  --bp-edge-value: #0891b2;
-  --bp-edge-bool: #b45309;
+  --shadow-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 48px -12px rgba(0, 0, 0, 0.75);
 }
 
 * {
@@ -233,76 +270,39 @@ body {
   letter-spacing: -0.006em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   overflow-x: hidden;
 }
 
-/* 宇宙背景层：三处径向渐变 + 极淡网格。fixed 且不吃点击，玻璃卡片才有东西可模糊 */
-body::before,
-body::after {
-  content: '';
-  position: fixed;
-  inset: -20%;
-  pointer-events: none;
-  z-index: -1;
-}
-
-body::before {
-  background:
-    radial-gradient(42% 36% at 16% 8%, var(--bg-grad-a) 0%, transparent 62%),
-    radial-gradient(36% 32% at 88% 14%, var(--bg-grad-b) 0%, transparent 62%),
-    radial-gradient(46% 42% at 58% 98%, var(--bg-grad-c) 0%, transparent 62%);
-  filter: blur(24px);
-}
-
-body::after {
-  inset: 0;
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-  background-size: 64px 64px;
-  mask-image: radial-gradient(ellipse at 50% 24%, #000 20%, transparent 78%);
-  -webkit-mask-image: radial-gradient(ellipse at 50% 24%, #000 20%, transparent 78%);
-  opacity: 0.6;
-}
-
-[data-theme='light'] body::after {
-  background-image:
-    linear-gradient(rgba(10, 11, 26, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(10, 11, 26, 0.04) 1px, transparent 1px);
-}
-
+/* 正文里的链接就是品牌紫；按钮、导航、列表行这些自带配色的地方各自覆盖 */
 a {
-  color: var(--text);
+  color: var(--accent);
   text-decoration: none;
-  text-underline-offset: 2px;
 }
 
 a:hover {
   color: var(--accent-2);
   text-decoration: underline;
   text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 
 ::selection {
-  background: rgba(236, 72, 153, 0.4);
-  color: #fff;
+  background: var(--accent-soft);
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--hair-strong);
+  background: var(--border);
   border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--border-strong);
-  background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-track {
@@ -315,7 +315,7 @@ h3,
 h4 {
   margin: 0;
   font-weight: 600;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   line-height: 1.25;
 }
 
@@ -323,8 +323,9 @@ p {
   margin: 0;
 }
 
+/* 键盘焦点：Apple 的做法是 2px 实线、同色、留 2px 间隙 */
 :focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
